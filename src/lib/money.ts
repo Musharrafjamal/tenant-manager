@@ -31,6 +31,8 @@ export type BillMoney = {
   current_reading: number | string;
   rate_per_unit: number | string;
   amount?: number | string | null;
+  /** Shown in the label when a tenant has more than one meter. */
+  room_name?: string | null;
 };
 
 export type PaymentMoney = {
@@ -162,7 +164,7 @@ export function buildCharges(tenant: TenantMoney, bills: BillMoney[], asOf: ISOD
       key: `bill:${b.id}`,
       kind: "electricity",
       date: b.bill_month,
-      label: `Electricity for ${monthLabel(b.bill_month)}`,
+      label: `Electricity for ${monthLabel(b.bill_month)}${b.room_name ? `, ${b.room_name}` : ""}`,
       amount,
       billId: b.id,
     });

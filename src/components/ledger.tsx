@@ -7,7 +7,7 @@ import { formatDate, formatINR, formatMonthLong, toPaise, type Charge } from "@/
 import { METHOD_LABEL, type Bill, type Payment } from "@/lib/types";
 import { StatusPill, cx } from "./ui";
 
-export type BillWithPhoto = Bill & { photoUrl: string | null };
+export type BillWithPhoto = Bill & { photoUrl: string | null; room_name?: string | null };
 
 /** Segmented control with a sliding pill. */
 export function Segments<T extends string>({
@@ -73,6 +73,7 @@ export function MonthsList({ charges }: { charges: Charge[] }) {
   );
 }
 
+/** Bills grouped by month; a tenant with two meters sees both lines under one total. */
 export function BillsList({
   bills,
   statusFor,
@@ -84,48 +85,58 @@ export function BillsList({
 }) {
   const [photo, setPhoto] = useState<{ url: string; label: string } | null>(null);
   if (!bills.length) return <Empty>No electricity bills yet.</Empty>;
+  const months = [...new Set(bills.map((b) => b.bill_month))];
   return (
     <>
       <List>
-        {bills.map((b) => {
-          const charge = statusFor(b.id);
+        {months.map((month) => {
+          const rows = bills.filter((b) => b.bill_month === month);
+          const total = rows.reduce((s, b) => s + toPaise(b.amount), 0);
+          const statuses = rows.map((b) => statusFor(b.id)?.status).filter(Boolean);
+          const status = statuses.every((x) => x === "paid") ? "paid" : statuses.every((x) => x === "due") ? "due" : "partial";
           return (
-            <li key={b.id} className="px-5 py-4">
-              <div className="flex items-start gap-4">
-                {b.photoUrl ? (
-                  <button
-                    onClick={() => setPhoto({ url: b.photoUrl!, label: formatMonthLong(b.bill_month) })}
-                    className="size-14 shrink-0 overflow-hidden rounded-xl bg-paper"
-                    aria-label={`Open the meter photo for ${formatMonthLong(b.bill_month)}`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={b.photoUrl} alt="" className="h-full w-full object-cover" />
-                  </button>
-                ) : (
-                  <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-paper text-muted" aria-hidden>
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                      <path d="M13 3 5 13h6l-1 8 8-10h-6z" strokeLinejoin="round" />
-                    </svg>
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-[15px] font-medium">{formatMonthLong(b.bill_month)}</p>
-                    <span className="figures text-[15px] font-semibold">{formatINR(toPaise(b.amount))}</span>
-                  </div>
-                  <p className="figures mt-0.5 text-[13px] text-muted">
-                    {Number(b.previous_reading)} to {Number(b.current_reading)}, {Number(b.units)} units at ₹{Number(b.rate_per_unit)}
-                  </p>
-                  <div className="mt-2 flex items-center justify-between">
-                    {charge ? <StatusPill status={charge.status} /> : <span />}
+            <li key={month} className="px-5 py-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[15px] font-medium">{formatMonthLong(month)}</p>
+                <div className="flex items-center gap-2">
+                  {statuses.length ? <StatusPill status={status} /> : null}
+                  <span className="figures text-[15px] font-semibold">{formatINR(total)}</span>
+                </div>
+              </div>
+              <div className="mt-3 space-y-3">
+                {rows.map((b) => (
+                  <div key={b.id} className="flex items-center gap-3">
+                    {b.photoUrl ? (
+                      <button
+                        onClick={() => setPhoto({ url: b.photoUrl!, label: `${b.room_name ? `${b.room_name}, ` : ""}${formatMonthLong(month)}` })}
+                        className="size-12 shrink-0 overflow-hidden rounded-xl bg-paper"
+                        aria-label={`Open the meter photo${b.room_name ? ` for ${b.room_name}` : ""}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={b.photoUrl} alt="" className="h-full w-full object-cover" />
+                      </button>
+                    ) : (
+                      <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-paper text-muted" aria-hidden>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                          <path d="M13 3 5 13h6l-1 8 8-10h-6z" strokeLinejoin="round" />
+                        </svg>
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="figures text-[13px] text-ink-soft">
+                        {b.room_name ? <span className="font-medium text-ink">{b.room_name}: </span> : null}
+                        {Number(b.previous_reading)} to {Number(b.current_reading)}, {Number(b.units)} units at ₹{Number(b.rate_per_unit)}
+                      </p>
+                      {b.note ? <p className="text-[13px] text-muted">{b.note}</p> : null}
+                    </div>
+                    {rows.length > 1 ? <span className="figures shrink-0 text-[13px] text-ink-soft">{formatINR(toPaise(b.amount))}</span> : null}
                     {onDelete ? (
-                      <button onClick={() => onDelete(b.id)} className="text-[13px] text-muted">
+                      <button onClick={() => onDelete(b.id)} className="shrink-0 text-[13px] text-muted">
                         Delete
                       </button>
                     ) : null}
                   </div>
-                  {b.note ? <p className="mt-2 text-[13px] text-ink-soft">{b.note}</p> : null}
-                </div>
+                ))}
               </div>
             </li>
           );

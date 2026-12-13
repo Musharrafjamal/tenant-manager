@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useState, useTransition } from "react";
 import { useOrigin } from "@/components/use-client";
 import { deleteBill, deletePayment, deleteTenant, regenerateLink } from "@/app/actions";
-import { AssignRoomSheet, BillSheet, MoveOutSheet, PaymentSheet, TenantSheet } from "@/components/forms";
+import { AssignRoomSheet, BillSheet, MoveOutSheet, PaymentSheet, ReleaseRoomSheet, TenantSheet } from "@/components/forms";
 import { BillsList, MonthsList, PaymentsList, Segments, type BillWithPhoto } from "@/components/ledger";
 import { BackLink, Button, ErrorText, Section } from "@/components/ui";
 import { formatDate, formatINR, toPaise, type Summary } from "@/lib/money";
@@ -13,7 +13,7 @@ import type { EntryHints, Payment, Room, Tenancy, Tenant } from "@/lib/types";
 
 type Props = {
   tenant: Tenant;
-  room: Room | null;
+  rooms: Room[];
   summary: Summary;
   bills: BillWithPhoto[];
   payments: Payment[];
@@ -22,9 +22,10 @@ type Props = {
   hints: EntryHints;
 };
 
-type SheetName = "edit" | "bill" | "pay" | "room" | "moveout";
+type SheetName = "edit" | "bill" | "pay" | "add-room" | "shift" | "free" | "moveout";
 
-export function TenantView({ tenant, room, summary, bills, payments, stays, freeRooms, hints }: Props) {
+export function TenantView({ tenant, rooms, summary, bills, payments, stays, freeRooms, hints }: Props) {
+  const [freeing, setFreeing] = useState<Room | null>(null);
   const [sheet, setSheetRaw] = useState<SheetName | null>(null);
   // Each opening gets a fresh form, so amounts and readings are refilled from the latest data.
   const [openCount, setOpenCount] = useState(0);
@@ -61,16 +62,21 @@ export function TenantView({ tenant, room, summary, bills, payments, stays, free
       <header className="mt-4">
         <h1 className="text-[32px] font-semibold leading-[1.05] tracking-[-0.035em]">{tenant.name}</h1>
         <p className="mt-2 text-[15px] text-ink-soft">
-          {room ? (
-            <Link href={`/rooms/${room.id}`} className="font-medium text-ink underline decoration-line-strong underline-offset-4">
-              {room.name}
-            </Link>
+          {rooms.length ? (
+            rooms.map((r, i) => (
+              <span key={r.id}>
+                {i > 0 ? (i === rooms.length - 1 ? " and " : ", ") : null}
+                <Link href={`/rooms/${r.id}`} className="font-medium text-ink underline decoration-line-strong underline-offset-4">
+                  {r.name}
+                </Link>
+              </span>
+            ))
           ) : movedOut ? (
             `Moved out ${formatDate(tenant.move_out_date)}`
           ) : (
             "No room yet"
           )}
-          {room ? `, since ${formatDate(stays.find((s) => !s.end_date)?.start_date ?? tenant.move_in_date)}` : ""}
+          {rooms.length ? `, since ${formatDate(tenant.move_in_date)}` : ""}
         </p>
         {tenant.phone ? (
           <a href={`tel:${tenant.phone.replace(/\s+/g, "")}`} className="mt-1 inline-block text-[15px] font-medium text-neel">
@@ -152,11 +158,24 @@ export function TenantView({ tenant, room, summary, bills, payments, stays, free
         <Section title="Rooms">
           <ul className="divide-y divide-line overflow-hidden rounded-[22px] bg-surface">
             {stays.map((s) => (
-              <li key={s.id} className="flex items-center justify-between px-5 py-4">
-                <span className="text-[15px] font-medium">{s.room?.name ?? "Removed room"}</span>
-                <span className="text-[13px] text-muted">
-                  {formatDate(s.start_date)} to {s.end_date ? formatDate(s.end_date) : "now"}
-                </span>
+              <li key={s.id} className="flex items-center justify-between gap-3 px-5 py-4">
+                <div className="min-w-0">
+                  <span className="block text-[15px] font-medium">{s.room?.name ?? "Removed room"}</span>
+                  <span className="block text-[13px] text-muted">
+                    {formatDate(s.start_date)} to {s.end_date ? formatDate(s.end_date) : "now"}
+                  </span>
+                </div>
+                {!s.end_date && rooms.length > 1 && s.room ? (
+                  <button
+                    onClick={() => {
+                      setFreeing(s.room);
+                      setSheet("free");
+                    }}
+                    className="h-9 shrink-0 rounded-full bg-paper px-3.5 text-[13px] font-medium text-ink-soft"
+                  >
+                    Free
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -167,10 +186,15 @@ export function TenantView({ tenant, room, summary, bills, payments, stays, free
         <ErrorText>{error}</ErrorText>
         {!movedOut ? (
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="quiet" onClick={() => setSheet("room")}>
-              {room ? "Shift room" : "Give a room"}
+            <Button variant="quiet" onClick={() => setSheet("add-room")}>
+              {rooms.length ? "Add a room" : "Give a room"}
             </Button>
-            <Button variant="quiet" onClick={() => setSheet("moveout")}>
+            {rooms.length ? (
+              <Button variant="quiet" onClick={() => setSheet("shift")}>
+                Shift room
+              </Button>
+            ) : null}
+            <Button variant="quiet" className={rooms.length ? "col-span-2" : ""} onClick={() => setSheet("moveout")}>
               Move out
             </Button>
           </div>
@@ -196,9 +220,7 @@ export function TenantView({ tenant, room, summary, bills, payments, stays, free
         open={sheet === "bill"}
         onClose={close}
         tenantId={tenant.id}
-        lastReading={hints.lastReading}
-        lastRate={hints.lastRate}
-        lastBillMonth={hints.lastBillMonth}
+        hints={hints}
       />
       <PaymentSheet
         key={`pay-${openCount}`}
@@ -210,8 +232,10 @@ export function TenantView({ tenant, room, summary, bills, payments, stays, free
         monthlyRent={toPaise(tenant.monthly_rent)}
         lastMethod={hints.lastMethod}
       />
-      <AssignRoomSheet open={sheet === "room"} onClose={close} tenantId={tenant.id} rooms={freeRooms} moving={Boolean(room)} />
-      <MoveOutSheet open={sheet === "moveout"} onClose={close} tenant={tenant} />
+      <AssignRoomSheet key={`add-${openCount}`} open={sheet === "add-room"} onClose={close} tenantId={tenant.id} rooms={freeRooms} currentRooms={rooms} mode="add" />
+      <AssignRoomSheet key={`shift-${openCount}`} open={sheet === "shift"} onClose={close} tenantId={tenant.id} rooms={freeRooms} currentRooms={rooms} mode="shift" />
+      <ReleaseRoomSheet open={sheet === "free"} onClose={close} tenantId={tenant.id} room={freeing} />
+      <MoveOutSheet open={sheet === "moveout"} onClose={close} tenant={tenant} roomCount={rooms.length} />
     </>
   );
 }

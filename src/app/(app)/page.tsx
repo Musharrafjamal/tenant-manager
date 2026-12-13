@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Rooms" };
 
 export default async function RoomsPage() {
   const { rooms, tenants, totalDues, collectedThisMonth, occupied, asOf } = await getOverview();
-  const owing = rooms.filter((r) => r.tenant && r.tenant.summary.dues > 0).length;
+  const owing = tenants.filter((t) => t.summary.dues > 0).length;
 
   return (
     <>
@@ -47,7 +47,7 @@ export default async function RoomsPage() {
           .map((t) => ({
             id: t.id,
             name: t.name,
-            room: t.room?.name ?? null,
+            room: t.rooms.map((x) => x.name).join(", ") || null,
             dues: t.summary.dues,
             advanceLeft: t.summary.advanceBalance,
             rent: Math.round(Number(t.monthly_rent) * 100),
@@ -59,9 +59,14 @@ export default async function RoomsPage() {
         rooms={rooms.map((r) => ({
           id: r.id,
           name: r.name,
+          kind: r.kind,
+          floor: r.floor,
+          position: r.position,
           tenantName: r.tenant?.name ?? null,
+          alsoRooms: r.tenant ? r.tenant.rooms.filter((x) => x.id !== r.id).map((x) => x.name) : [],
           dues: r.tenant?.summary.dues ?? 0,
           credit: r.tenant?.summary.credit ?? 0,
+          room: { id: r.id, name: r.name, kind: r.kind, floor: r.floor, position: r.position, note: r.note, archived: r.archived, created_at: r.created_at },
         }))}
       />
     </>

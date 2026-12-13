@@ -25,11 +25,11 @@ export default async function TenantPage(props: PageProps<"/tenants/[id]">) {
     for (const item of data ?? []) if (item.path && item.signedUrl) photos[item.path] = item.signedUrl;
   }
 
-  const { summary, room, hints, ...tenant } = d.tenant;
+  const { summary, rooms, hints, ...tenant } = d.tenant;
   return (
     <TenantView
       tenant={tenant}
-      room={room}
+      rooms={rooms}
       summary={summary}
       bills={d.bills.map((b) => ({ ...b, photoUrl: b.photo_path ? photos[b.photo_path] ?? null : null }))}
       payments={d.payments}

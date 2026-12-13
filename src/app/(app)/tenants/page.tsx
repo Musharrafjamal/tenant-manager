@@ -9,7 +9,7 @@ export default async function TenantsPage() {
   const rows = tenants.map((t) => ({
     id: t.id,
     name: t.name,
-    room: t.room?.name ?? null,
+    room: t.rooms.map((x) => x.name).join(", ") || null,
     active: !t.move_out_date,
     dues: t.summary.dues,
     credit: t.summary.credit,

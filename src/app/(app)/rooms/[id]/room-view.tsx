@@ -4,22 +4,24 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { removeRoom } from "@/app/actions";
-import { MoveOutSheet, PickTenantSheet, RoomSheet, TenantSheet } from "@/components/forms";
+import { MoveOutSheet, PickTenantSheet, ReleaseRoomSheet, RoomSheet, TenantSheet } from "@/components/forms";
 import { BackLink, Button, DuesBadge, ErrorText, Section } from "@/components/ui";
 import { formatDate, formatINR } from "@/lib/money";
 import type { Room, Tenant } from "@/lib/types";
+import type { Slot } from "@/lib/units";
+import { floorLabel } from "@/lib/units";
 
 type Props = {
   room: Room;
-  current: { tenant: Tenant; since: string; dues: number; credit: number } | null;
+  taken: Slot[];
+  current: { tenant: Tenant; since: string; dues: number; credit: number; otherRooms: string[] } | null;
   history: { id: string; tenantId: string; name: string; from: string; to: string; dues: number }[];
-  unassigned: Tenant[];
-  lastReading?: number;
+  candidates: (Tenant & { roomNames: string })[];
 };
 
-export function RoomView({ room, current, history, unassigned }: Props) {
+export function RoomView({ room, taken, current, history, candidates }: Props) {
   const router = useRouter();
-  const [sheet, setSheet] = useState<null | "edit" | "pick" | "new" | "moveout">(null);
+  const [sheet, setSheet] = useState<null | "edit" | "pick" | "new" | "moveout" | "free">(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const close = () => setSheet(null);
@@ -44,7 +46,10 @@ export function RoomView({ room, current, history, unassigned }: Props) {
       </div>
 
       <h1 className="mt-4 text-[40px] font-semibold leading-none tracking-[-0.045em]">{room.name}</h1>
-      {room.note ? <p className="mt-2 text-[15px] text-ink-soft">{room.note}</p> : null}
+      <p className="mt-2 text-[15px] text-ink-soft">
+        {room.floor === null ? "Not on a floor yet" : `${floorLabel(room.floor)}, ${room.kind === "shop" ? "shop" : "room"}`}
+        {room.note ? `. ${room.note}` : ""}
+      </p>
 
       {current ? (
         <div className="mt-6 rounded-[22px] bg-surface p-5">
@@ -55,6 +60,9 @@ export function RoomView({ room, current, history, unassigned }: Props) {
               <path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
           </Link>
+          {current.otherRooms.length ? (
+            <p className="mt-1 text-[14px] text-ink-soft">Also has {current.otherRooms.join(", ")}, with one combined rent</p>
+          ) : null}
           <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
             <span className="figures text-[15px] text-ink-soft">{formatINR(Math.round(Number(current.tenant.monthly_rent) * 100))} a month</span>
             <DuesBadge dues={current.dues} credit={current.credit} />
@@ -63,9 +71,15 @@ export function RoomView({ room, current, history, unassigned }: Props) {
             <Button variant="quiet" onClick={() => router.push(`/tenants/${current.tenant.id}`)}>
               Open tenant
             </Button>
-            <Button variant="quiet" onClick={() => setSheet("moveout")}>
-              Move out
-            </Button>
+            {current.otherRooms.length ? (
+              <Button variant="quiet" onClick={() => setSheet("free")}>
+                Free this room
+              </Button>
+            ) : (
+              <Button variant="quiet" onClick={() => setSheet("moveout")}>
+                Move out
+              </Button>
+            )}
           </div>
         </div>
       ) : (
@@ -74,9 +88,9 @@ export function RoomView({ room, current, history, unassigned }: Props) {
           <p className="mt-1 text-[15px] text-ink-soft">Put a tenant in to start tracking rent and bills.</p>
           <div className="mt-5 flex flex-col gap-2">
             <Button onClick={() => setSheet("new")}>Add a new tenant</Button>
-            {unassigned.length ? (
+            {candidates.length ? (
               <Button variant="quiet" onClick={() => setSheet("pick")}>
-                Move in someone without a room
+                Give it to a current tenant
               </Button>
             ) : null}
           </div>
@@ -117,16 +131,17 @@ export function RoomView({ room, current, history, unassigned }: Props) {
         {current ? <p className="mt-1 text-[13px] text-muted">Move the tenant out first.</p> : null}
       </div>
 
-      <RoomSheet open={sheet === "edit"} onClose={close} room={room} />
+      <RoomSheet open={sheet === "edit"} onClose={close} room={room} taken={taken} />
       <TenantSheet open={sheet === "new"} onClose={close} freeRooms={[room]} presetRoomId={room.id} />
       <PickTenantSheet
         open={sheet === "pick"}
         onClose={close}
         roomId={room.id}
-        tenants={unassigned}
+        tenants={candidates}
         onAddNew={() => setSheet("new")}
       />
       {current ? <MoveOutSheet open={sheet === "moveout"} onClose={close} tenant={current.tenant} /> : null}
+      {current ? <ReleaseRoomSheet open={sheet === "free"} onClose={close} tenantId={current.tenant.id} room={room} /> : null}
     </>
   );
 }

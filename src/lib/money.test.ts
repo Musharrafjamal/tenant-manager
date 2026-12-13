@@ -159,3 +159,18 @@ describe("formatting and dates", () => {
     expect(todayIST(new Date("2026-12-12T20:00:00Z"))).toBe("2026-12-13");
   });
 });
+
+describe("several meters", () => {
+  it("labels each meter's charge with its room when given", () => {
+    const charges = buildCharges(
+      { move_in_date: "2026-01-15", move_out_date: null, monthly_rent: 0, advance_amount: 0 },
+      [
+        { id: "a", bill_month: "2026-02-01", previous_reading: 0, current_reading: 10, rate_per_unit: 8, room_name: "101" },
+        { id: "b", bill_month: "2026-02-01", previous_reading: 5, current_reading: 25, rate_per_unit: 8, room_name: "102" },
+      ],
+      "2026-03-01",
+    );
+    expect(charges.map((c) => c.label)).toEqual(["Electricity for Feb 2026, 101", "Electricity for Feb 2026, 102"]);
+    expect(charges.reduce((s, c) => s + c.amount, 0)).toBe(24000);
+  });
+});

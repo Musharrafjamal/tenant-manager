@@ -26,14 +26,19 @@ export default async function TenantPortal(props: PageProps<"/t/[token]">) {
     );
   }
 
-  const { tenant, summary, roomName, bills, payments, asOf } = data;
-  const latestBill = bills[0] ?? null;
-  const latestCharge = latestBill ? summary.charges.find((c) => c.billId === latestBill.id) : undefined;
+  const { tenant, summary, roomNames, bills, payments, asOf } = data;
+  // The latest month's bill: one line per meter, shown as one total.
+  const latestMonth = bills[0]?.bill_month ?? null;
+  const latest = latestMonth ? bills.filter((b) => b.bill_month === latestMonth) : [];
+  const latestTotal = latest.reduce((s, b) => s + toPaise(b.amount), 0);
+  const latestCharges = latest.map((b) => summary.charges.find((c) => c.billId === b.id)).filter((c) => c !== undefined);
+  const latestLeft = latestCharges.reduce((s, c) => s + (c.amount - c.paid), 0);
+  const latestStatus = latestCharges.length === 0 ? null : latestLeft === 0 ? "paid" : latestCharges.some((c) => c.paid > 0) ? "partial" : "due";
 
   return (
     <main className="mx-auto min-h-dvh w-full max-w-md px-4 pb-16 pt-safe">
       <header className="pt-10">
-        <p className="text-[15px] text-ink-soft">{roomName ?? (tenant.move_out_date ? `Moved out ${formatDate(tenant.move_out_date)}` : "Tenant")}</p>
+        <p className="text-[15px] text-ink-soft">{roomNames.length ? roomNames.join(" and ") : tenant.move_out_date ? `Moved out ${formatDate(tenant.move_out_date)}` : "Tenant"}</p>
         <h1 className="mt-1 text-[32px] font-semibold leading-[1.05] tracking-[-0.035em]">{tenant.name}</h1>
       </header>
 
@@ -56,27 +61,37 @@ export default async function TenantPortal(props: PageProps<"/t/[token]">) {
         </dl>
       </section>
 
-      {latestBill ? (
+      {latestMonth ? (
         <section className="mt-3 rounded-[22px] bg-surface p-5" aria-label="Latest electricity bill">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[13px] text-muted">Latest electricity bill</p>
-              <p className="mt-1 text-[17px] font-semibold tracking-[-0.01em]">{formatMonthLong(latestBill.bill_month)}</p>
+              <p className="mt-1 text-[17px] font-semibold tracking-[-0.01em]">{formatMonthLong(latestMonth)}</p>
             </div>
-            <p className="figures text-[22px] font-semibold tracking-[-0.02em]">{formatINR(toPaise(latestBill.amount))}</p>
+            <p className="figures text-[22px] font-semibold tracking-[-0.02em]">{formatINR(latestTotal)}</p>
           </div>
-          <p className="figures mt-2 text-[14px] text-ink-soft">
-            Meter {Number(latestBill.previous_reading)} to {Number(latestBill.current_reading)}, {Number(latestBill.units)} units at ₹
-            {Number(latestBill.rate_per_unit)} a unit
-          </p>
-          {latestCharge ? (
-            <p className={`mt-2 text-[14px] font-medium ${latestCharge.status === "paid" ? "text-paid" : latestCharge.status === "partial" ? "text-partial" : "text-due"}`}>
-              {latestCharge.status === "paid" ? "Paid" : latestCharge.status === "partial" ? `Part paid, ${formatINR(latestCharge.amount - latestCharge.paid)} left` : "Not paid yet"}
+          <div className="mt-2 space-y-1">
+            {latest.map((b) => (
+              <p key={b.id} className="figures text-[14px] text-ink-soft">
+                {b.room_name ? `${b.room_name}: ` : "Meter "}
+                {Number(b.previous_reading)} to {Number(b.current_reading)}, {Number(b.units)} units at ₹{Number(b.rate_per_unit)} a unit
+              </p>
+            ))}
+          </div>
+          {latestStatus ? (
+            <p className={`mt-2 text-[14px] font-medium ${latestStatus === "paid" ? "text-paid" : latestStatus === "partial" ? "text-partial" : "text-due"}`}>
+              {latestStatus === "paid" ? "Paid" : latestStatus === "partial" ? `Part paid, ${formatINR(latestLeft)} left` : "Not paid yet"}
             </p>
           ) : null}
-          {latestBill.photoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={latestBill.photoUrl} alt="Meter photo for this bill" className="mt-4 max-h-72 w-full rounded-2xl object-cover" />
+          {latest.some((b) => b.photoUrl) ? (
+            <div className={`mt-4 grid gap-2 ${latest.filter((b) => b.photoUrl).length > 1 ? "grid-cols-2" : ""}`}>
+              {latest
+                .filter((b) => b.photoUrl)
+                .map((b) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={b.id} src={b.photoUrl!} alt={`Meter photo${b.room_name ? ` for ${b.room_name}` : ""}`} className="max-h-72 w-full rounded-2xl object-cover" />
+                ))}
+            </div>
           ) : null}
         </section>
       ) : null}

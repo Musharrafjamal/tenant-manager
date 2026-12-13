@@ -41,7 +41,10 @@ export async function getPortal(token: string) {
   }
 
   const asOf = todayIST();
-  const current = tenancies.find((s) => !s.end_date);
+  const openRoomIds = tenancies.filter((s) => !s.end_date).map((s) => s.room_id);
+  const multiMeter = new Set(billRows.map((b) => b.room_id)).size > 1;
+  const nameOf = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
+  const named = billRows.map((b) => ({ ...b, room_name: multiMeter ? nameOf(b.room_id) : null }));
   return {
     status: "ok" as const,
     asOf,
@@ -51,9 +54,9 @@ export async function getPortal(token: string) {
       move_out_date: tenant.move_out_date,
       monthly_rent: tenant.monthly_rent,
     },
-    roomName: current ? rooms.find((r) => r.id === current.room_id)?.name ?? null : null,
-    summary: summarize(tenant, billRows, paymentRows, asOf),
-    bills: billRows.map((b) => ({ ...b, owner_id: undefined, photoUrl: b.photo_path ? photos[b.photo_path] ?? null : null })),
+    roomNames: openRoomIds.map(nameOf).filter(Boolean) as string[],
+    summary: summarize(tenant, named, paymentRows, asOf),
+    bills: named.map((b) => ({ ...b, owner_id: undefined, photoUrl: b.photo_path ? photos[b.photo_path] ?? null : null })),
     payments: paymentRows.map((p) => ({ ...p, owner_id: undefined })),
   };
 }

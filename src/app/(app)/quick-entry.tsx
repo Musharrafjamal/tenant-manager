@@ -70,8 +70,10 @@ export function QuickEntry({ tenants }: { tenants: QuickTenant[] }) {
                     ) : (
                       <span className="text-[14px] text-paid">Paid</span>
                     )
-                  ) : t.hints.lastReading !== undefined ? (
-                    <span className="figures text-[13px] text-muted">Last {t.hints.lastReading}</span>
+                  ) : t.hints.meters.length > 1 ? (
+                    <span className="text-[13px] text-muted">{t.hints.meters.length} meters</span>
+                  ) : t.hints.meters[0]?.lastReading !== undefined ? (
+                    <span className="figures text-[13px] text-muted">Last {t.hints.meters[0].lastReading}</span>
                   ) : null}
                 </button>
               </motion.li>
@@ -100,9 +102,7 @@ export function QuickEntry({ tenants }: { tenants: QuickTenant[] }) {
           onClose={closeAll}
           tenantId={picked.id}
           tenantName={picked.name}
-          lastReading={picked.hints.lastReading}
-          lastRate={picked.hints.lastRate}
-          lastBillMonth={picked.hints.lastBillMonth}
+          hints={picked.hints}
         />
       ) : null}
     </>

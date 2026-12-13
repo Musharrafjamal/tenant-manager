@@ -1,6 +1,16 @@
-# Plan: floors, shops and several rooms per tenant (not built yet)
+# Floors, shops and several rooms per tenant
 
-Asked for on Dec 13. Waiting on answers before building:
+Built on Dec 13 (migration `0002_floors_shops_multi_room.sql`). Answers given:
+
+- Several rooms: one combined rent on the tenant. Each room keeps its own meter; a month's
+  readings are saved one row per meter and shown together as one bill.
+- First and second floors: 4 rooms each. Ground floor: 3 rooms and 2 shops.
+- Shops have their own meters and the same rent and payment tracking as rooms.
+
+Names: G1 to G3, Shop 1 and 2 (ground), 101 to 104, 201 to 204. Rooms made before this
+show under "Not on a floor yet" until placed with Edit.
+
+The original questions were:
 
 1. For a tenant with several rooms: one rent for all of them, or a rent per room?
    One electricity bill, or one per room's meter?

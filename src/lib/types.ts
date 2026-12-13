@@ -1,6 +1,9 @@
 export type Room = {
   id: string;
   name: string;
+  kind: "room" | "shop";
+  floor: number | null;
+  position: number | null;
   note: string | null;
   archived: boolean;
   created_at: string;
@@ -65,7 +68,8 @@ export const METHOD_LABEL: Record<PaymentMethod, string> = {
 /** What the entry forms prefill: last payment method, last meter reading and rate. */
 export type EntryHints = {
   lastMethod: string | null;
-  lastReading: number | undefined;
+  /** One meter per room the tenant holds now, with its last reading. */
+  meters: { roomId: string; roomName: string; lastReading: number | undefined }[];
   lastRate: number | undefined;
   lastBillMonth: string | null;
 };
