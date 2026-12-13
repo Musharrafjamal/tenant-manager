@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { DOCS_BUCKET, METER_BUCKET } from "@/lib/env";
@@ -21,10 +20,9 @@ const num = (fd: FormData, key: string) => {
 };
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const fail = (error: string): ActionResult => ({ ok: false, error });
-const done = (id?: string): ActionResult => {
-  revalidatePath("/", "layout");
-  return { ok: true, id };
-};
+// Screens read from the copy kept on the phone, which refreshes itself after every save,
+// so there is no server page cache to clear here.
+const done = (id?: string): ActionResult => ({ ok: true, id });
 
 async function db() {
   const supabase = await createClient();
@@ -169,8 +167,7 @@ export async function deleteTenant(id: string): Promise<ActionResult> {
   if (docPaths.length) await supabase.storage.from(DOCS_BUCKET).remove(docPaths);
   const res = await supabase.from("tenants").delete().eq("id", id);
   if (res.error) return fail(res.error.message);
-  revalidatePath("/", "layout");
-  redirect("/tenants");
+  return done();
 }
 
 /**

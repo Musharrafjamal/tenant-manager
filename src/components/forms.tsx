@@ -13,9 +13,8 @@ import {
   updateTenant,
 } from "@/app/actions";
 import { billAmount, billUnits, formatINR, todayIST } from "@/lib/money";
-import { createClient } from "@/lib/supabase/client";
 import { METER_BUCKET } from "@/lib/env";
-import type { EntryHints, Room, Tenant } from "@/lib/types";
+import type { EntryHints, Payment, Room, Tenant } from "@/lib/types";
 import { ALL_SLOTS, CAPACITY, FLOORS, slotKey, slotLabel, unitName, type Slot, type UnitKind } from "@/lib/units";
 import { compressImage } from "@/lib/image";
 import { Sheet, SheetForm } from "./sheet";
@@ -418,6 +417,8 @@ export function BillSheet({
         return null;
       }
       try {
+        // Loaded only when a file is uploaded, so the app opens lighter.
+        const { createClient } = await import("@/lib/supabase/client");
         const supabase = createClient();
         const { data } = await supabase.auth.getUser();
         if (!data.user) return "Please sign in again.";
@@ -462,6 +463,26 @@ export function BillSheet({
         validate={validate}
         optimistic={{ saving: rows.some((r) => r.photo) ? "Uploading photo and saving bill…" : "Saving bill…" }}
         savedMessage="Bill saved"
+        patch={(fd) => (ds) => ({
+          ...ds,
+          bills: [
+            ...ds.bills,
+            ...rows.map((r, i) => ({
+              id: `pending-${Date.now()}-${i}`,
+              tenant_id: tenantId,
+              room_id: r.roomId || null,
+              bill_month: `${String(fd.get("bill_month"))}-01`,
+              previous_reading: Number(r.prev),
+              current_reading: Number(r.curr),
+              rate_per_unit: Number(rate),
+              units: billUnits(r.prev, r.curr),
+              amount: billAmount(r.prev, r.curr, rate) / 100,
+              photo_path: null,
+              note: String(fd.get("note") ?? "") || null,
+              created_at: new Date().toISOString(),
+            })),
+          ],
+        })}
       >
         <input type="hidden" name="tenant_id" value={tenantId} />
         {rows.map((r, i) => (
@@ -600,6 +621,21 @@ export function PaymentSheet({
         optimistic={{ saving: "Saving payment…" }}
         savedMessage="Payment saved"
         validate={(fd) => validatePayment(fd, advanceLeft)}
+        patch={(fd) => (ds) => ({
+          ...ds,
+          payments: [
+            ...ds.payments,
+            {
+              id: `pending-${Date.now()}`,
+              tenant_id: tenantId,
+              amount: Number(String(fd.get("amount")).replace(/,/g, "")),
+              paid_on: String(fd.get("paid_on")),
+              method: String(fd.get("method")) as Payment["method"],
+              note: String(fd.get("note") ?? "") || null,
+              created_at: new Date().toISOString(),
+            },
+          ],
+        })}
       >
         <input type="hidden" name="tenant_id" value={tenantId} />
         <input type="hidden" name="method" value={method} />

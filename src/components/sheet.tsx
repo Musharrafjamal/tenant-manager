@@ -7,6 +7,8 @@ import type { ActionResult } from "@/app/actions";
 import { Button, ErrorText } from "./ui";
 import { useIsClient } from "./use-client";
 import { buzz, useToast } from "./toast";
+import { patchData, refreshData } from "@/lib/store";
+import type { Dataset } from "@/lib/derive";
 
 /** A bottom sheet: slides up, drag the handle (or tap outside) to close. */
 export function Sheet({
@@ -101,6 +103,7 @@ export function SheetForm({
   validate,
   optimistic,
   savedMessage,
+  patch,
 }: {
   action: FormAction;
   onDone: (result: ActionResult) => void;
@@ -111,6 +114,8 @@ export function SheetForm({
   validate?: (fd: FormData) => string | null;
   optimistic?: { saving: string };
   savedMessage?: string;
+  /** With `optimistic`: how the saved copy on the phone changes straight away, before the server answers. */
+  patch?: (fd: FormData) => ((ds: Dataset) => Dataset) | null;
 }) {
   const toast = useToast();
   const [clientError, setClientError] = useState<string | null>(null);
@@ -119,7 +124,10 @@ export function SheetForm({
       const err = await beforeSubmit(fd);
       if (err) return { ok: false, error: err };
     }
-    return action(prev, fd);
+    const r = await action(prev, fd);
+    // Wait for the fresh copy, so the next screen already shows what was just saved.
+    if (r.ok) await refreshData();
+    return r;
   }, null);
   const handled = useRef<ActionResult | null>(null);
 
@@ -142,13 +150,18 @@ export function SheetForm({
     }
     if (!optimistic) return; // let the form action run as usual
     e.preventDefault();
+    const change = patch?.(fd);
+    if (change) patchData(change);
     onDone({ ok: true });
     const id = toast.show(optimistic.saving, "neutral", 0);
     startTransition(async () => {
       try {
         if (beforeSubmit) {
           const upErr = await beforeSubmit(fd);
-          if (upErr) return toast.update(id, upErr, "error", 6000);
+          if (upErr) {
+            toast.update(id, upErr, "error", 6000);
+            return;
+          }
         }
         const r = await action(null, fd);
         if (r.ok) {
@@ -157,6 +170,9 @@ export function SheetForm({
         } else toast.update(id, `Not saved: ${r.error}`, "error", 7000);
       } catch {
         toast.update(id, "Not saved. Check your connection and try again.", "error", 7000);
+      } finally {
+        // Replaces the quick change above with what the server really holds.
+        void refreshData();
       }
     });
   };

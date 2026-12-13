@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { useOptimistic, useState, useTransition } from "react";
 import { addUnits } from "@/app/actions";
+import { refreshData } from "@/lib/store";
 import { RoomSheet } from "@/components/forms";
 import { buzz, useToast } from "@/components/toast";
 import { cx } from "@/components/ui";
@@ -51,6 +52,7 @@ export function RoomsGrid({ rooms }: { rooms: Tile[] }) {
     startTransition(async () => {
       addPending(slots.map(slotKey));
       const r = await addUnits(slots);
+      if (r.ok) await refreshData();
       if (r.ok) {
         buzz();
         toast.show(slots.length === 1 ? `${unitName(slots[0])} added` : `${slots.length} rooms and shops added`, "success");
@@ -153,7 +155,6 @@ function UnitTile({ r }: { r: Tile }) {
     <motion.div whileTap={{ scale: 0.97 }} transition={{ type: "spring", stiffness: 500, damping: 30 }} initial={false}>
       <Link
         href={`/rooms/${r.id}`}
-        prefetch
         className={cx(
           "flex aspect-[5/4] flex-col justify-between rounded-[22px] p-4",
           tone === "empty" ? "bg-surface/60 ring-1 ring-inset ring-line-strong" : "bg-surface",

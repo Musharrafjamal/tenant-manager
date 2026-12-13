@@ -107,3 +107,19 @@ readable) or PDFs up to 10 MB, several at a time, each with a kind and an option
 Files live in the private `tenant-docs` bucket under `<owner_id>/<tenant_id>/`, the table
 `tenant_documents` has owner-only RLS, and pages get links that expire after an hour.
 The tenant's shared page never reads documents. Migration: `0003_tenant_documents.sql`.
+
+## Speed and caching (Dec 13)
+
+- Landlord screens are static shells that draw from one copy of the data kept on the phone
+  (`src/lib/store.ts`, saved in localStorage). Moving between screens makes no server call.
+- `/api/data` returns all of the signed-in landlord's rows (RLS) plus 6-hour links to private
+  photos and documents, with `Cache-Control: private, no-store`. The store refreshes it when the
+  app opens, when it comes back to the front (if older than 15 s), when back online, and after
+  every save. Payments and bills appear at once and are then replaced by the server's copy.
+- Sign-out and a 401 wipe the saved copy; a different user id discards it.
+- The proxy only checks for a session cookie (no network call); real checks happen in
+  `/api/data`, every server action, and RLS.
+- The service worker caches built files (cache first) and screen shells (network first, 2.5 s,
+  then the stored copy). It never stores `/api/*`, `/t/*` tenant pages or sign-in pages.
+- The Supabase browser client loads only when a file is uploaded.
+- Derived numbers live in `src/lib/derive.ts` (pure, tested).

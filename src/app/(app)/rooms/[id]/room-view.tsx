@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { removeRoom } from "@/app/actions";
+import { refreshData } from "@/lib/store";
 import { MoveOutSheet, PickTenantSheet, ReleaseRoomSheet, RoomSheet, TenantSheet } from "@/components/forms";
 import { BackLink, Button, DuesBadge, ErrorText, Section } from "@/components/ui";
 import { formatDate, formatINR } from "@/lib/money";
@@ -31,7 +32,10 @@ export function RoomView({ room, taken, current, history, candidates }: Props) {
     if (!confirm(`Do you want to ${word} ${room.name}?`)) return;
     start(async () => {
       const r = await removeRoom(room.id);
-      if (r.ok) router.push("/");
+      if (r.ok) {
+        router.push("/");
+        void refreshData();
+      }
       else setError(r.error);
     });
   };

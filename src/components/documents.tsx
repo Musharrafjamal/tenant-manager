@@ -5,9 +5,9 @@ import { useCallback, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { addDocuments, deleteDocument } from "@/app/actions";
 import { DOCS_BUCKET } from "@/lib/env";
+import { refreshData } from "@/lib/store";
 import { compressImage } from "@/lib/image";
 import { formatDate } from "@/lib/money";
-import { createClient } from "@/lib/supabase/client";
 import { DOC_KIND_LABEL, type DocumentKind, type TenantDocument } from "@/lib/types";
 import { Sheet, SheetForm } from "./sheet";
 import { buzz, useToast } from "./toast";
@@ -36,6 +36,7 @@ export function DocumentsSection({ tenantId, tenantName, docs }: { tenantId: str
     setViewing(null);
     start(async () => {
       const r = await deleteDocument(d.id);
+      if (r.ok) await refreshData();
       toast.show(r.ok ? "Document deleted" : r.error, r.ok ? "neutral" : "error");
     });
   };
@@ -109,6 +110,8 @@ function DocumentSheet({ open, onClose, tenantId, tenantName }: { open: boolean;
   const upload = useCallback(
     async (fd: FormData) => {
       try {
+        // Loaded only when a file is uploaded, so the app opens lighter.
+        const { createClient } = await import("@/lib/supabase/client");
         const supabase = createClient();
         const { data } = await supabase.auth.getUser();
         if (!data.user) return "Please sign in again.";

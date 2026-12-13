@@ -4,6 +4,8 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useState, useTransition } from "react";
 import { useOrigin } from "@/components/use-client";
+import { useRouter } from "next/navigation";
+import { refreshData } from "@/lib/store";
 import { deleteBill, deletePayment, deleteTenant, regenerateLink } from "@/app/actions";
 import { AssignRoomSheet, BillSheet, MoveOutSheet, PaymentSheet, ReleaseRoomSheet, TenantSheet } from "@/components/forms";
 import { BillsList, MonthsList, PaymentsList, Segments, type BillWithPhoto } from "@/components/ledger";
@@ -28,6 +30,7 @@ type SheetName = "edit" | "bill" | "pay" | "add-room" | "shift" | "free" | "move
 
 export function TenantView({ tenant, rooms, summary, bills, payments, stays, freeRooms, hints, docs }: Props) {
   const [freeing, setFreeing] = useState<Room | null>(null);
+  const router = useRouter();
   const [sheet, setSheetRaw] = useState<SheetName | null>(null);
   // Each opening gets a fresh form, so amounts and readings are refilled from the latest data.
   const [openCount, setOpenCount] = useState(0);
@@ -47,6 +50,7 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
     start(async () => {
       const r = await fn();
       if (!r.ok) setError(r.error ?? "That didn't work.");
+      else await refreshData();
     });
   };
 
@@ -210,7 +214,11 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
         <button
           disabled={pending}
           onClick={() =>
-            run(() => deleteTenant(tenant.id), `Delete ${tenant.name} with all their bills and payments? This can't be undone.`)
+            run(async () => {
+              const r = await deleteTenant(tenant.id);
+              if (r.ok) router.push("/tenants");
+              return r;
+            }, `Delete ${tenant.name} with all their bills and payments? This can't be undone.`)
           }
           className="block w-full py-3 text-center text-[15px] font-medium text-due"
         >
