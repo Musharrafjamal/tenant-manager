@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Tenant Manager
 
-## Getting Started
+A mobile-first web app for managing rented rooms: rooms, tenants, electricity bills
+with meter photos, payments, dues and advance, plus a private read-only page for each
+tenant. Built with Next.js 16, TypeScript, Tailwind CSS 4, Motion and Supabase.
 
-First, run the development server:
+Design notes and money rules: [docs/design.md](docs/design.md).
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Set up
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. **Create a Supabase project** (the free plan is enough) at supabase.com.
+2. **Create the tables**: open the SQL editor in the project, paste the contents of
+   `supabase/migrations/0001_init.sql` and run it.
+3. **Add your login**: in Authentication > Users, choose "Add user", enter your email and
+   a password, and tick "Auto confirm". Then in Authentication > Sign In / Providers,
+   turn off "Allow new users to sign up", so nobody else can make an account.
+4. **Add the keys**: copy `.env.example` to `.env.local` and fill in the project URL,
+   the publishable (anon) key and the secret (service role) key from Project Settings > API.
+5. **Run it**:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+   Open http://localhost:3000 and sign in.
 
-## Learn More
+To use it on your phone, deploy it (for example to Vercel, adding the same three
+environment variables), open the site in Chrome or Safari and choose "Add to Home screen".
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `npm run dev`: development server
+- `npm run build` / `npm start`: production build
+- `npm test`: unit tests for the money logic
+- `npm run lint`, `npm run typecheck`
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How it works day to day
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Rooms** is the home screen: every room, who lives there and what they owe.
+- Tap an empty room to add a tenant, or tap a tenant to record a payment or add an
+  electricity bill (the last reading and rate are filled in for you).
+- **Send link** shares the tenant's private page. **Make a new link** turns the old one off.
+- **Move out** frees the room and stops rent; the tenant and their history stay.

@@ -1,26 +1,85 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/*
+  Tenant Manager design tokens.
+  Paper: a cool, slightly green grey, like a ledger page under daylight.
+  Neel: indigo (the old Indian dye) for the one primary action on a screen.
+  Status colours borrow from everyday Indian materials: leaf green (paid),
+  turmeric (part paid), sindoor red (due).
+*/
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-paper: #f3f4f0;
+  --color-surface: #ffffff;
+  --color-ink: #1c1f1a;
+  --color-ink-soft: #4a4f47;
+  --color-muted: #747a71;
+  --color-line: #e2e4dd;
+  --color-line-strong: #cfd2c9;
+  --color-neel: #2b3a8f;
+  --color-neel-soft: #e8ebf7;
+  --color-paid: #1d7350;
+  --color-paid-soft: #e3f1ea;
+  --color-partial: #a86a12;
+  --color-partial-soft: #faf0dc;
+  --color-due: #b3262f;
+  --color-due-soft: #fbe7e8;
+
+  --font-sans: var(--font-onest);
+
+  --radius-tile: 22px;
+  --radius-field: 14px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+.figures {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-neel);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px; /* stops iOS from zooming into fields */
+}
+
+input[type="date"],
+input[type="month"] {
+  min-height: 48px;
+  -webkit-appearance: none;
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 12px);
+}
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
 }

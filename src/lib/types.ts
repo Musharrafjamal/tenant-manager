@@ -1,0 +1,63 @@
+export type Room = {
+  id: string;
+  name: string;
+  note: string | null;
+  archived: boolean;
+  created_at: string;
+};
+
+export type Tenant = {
+  id: string;
+  name: string;
+  phone: string | null;
+  move_in_date: string;
+  move_out_date: string | null;
+  monthly_rent: number;
+  advance_amount: number;
+  note: string | null;
+  share_token: string;
+  created_at: string;
+};
+
+export type Tenancy = {
+  id: string;
+  tenant_id: string;
+  room_id: string;
+  start_date: string;
+  end_date: string | null;
+};
+
+export type Bill = {
+  id: string;
+  tenant_id: string;
+  room_id: string | null;
+  bill_month: string;
+  previous_reading: number;
+  current_reading: number;
+  rate_per_unit: number;
+  units: number;
+  amount: number;
+  photo_path: string | null;
+  note: string | null;
+  created_at: string;
+};
+
+export type PaymentMethod = "cash" | "upi" | "bank" | "advance" | "other";
+
+export type Payment = {
+  id: string;
+  tenant_id: string;
+  amount: number;
+  paid_on: string;
+  method: PaymentMethod;
+  note: string | null;
+  created_at: string;
+};
+
+export const METHOD_LABEL: Record<PaymentMethod, string> = {
+  cash: "Cash",
+  upi: "UPI",
+  bank: "Bank transfer",
+  advance: "From advance",
+  other: "Other",
+};
