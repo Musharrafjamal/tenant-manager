@@ -2,6 +2,7 @@
 
 import { MotionConfig } from "motion/react";
 import { useEffect, type ReactNode } from "react";
+import { ToastProvider } from "./toast";
 
 export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => {
@@ -9,5 +10,9 @@ export function Providers({ children }: { children: ReactNode }) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
-  return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
+  return (
+    <MotionConfig reducedMotion="user">
+      <ToastProvider>{children}</ToastProvider>
+    </MotionConfig>
+  );
 }

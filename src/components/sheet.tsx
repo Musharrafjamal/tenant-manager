@@ -1,11 +1,12 @@
 "use client";
 
 import { AnimatePresence, motion, useDragControls } from "motion/react";
-import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ActionResult } from "@/app/actions";
 import { Button, ErrorText } from "./ui";
 import { useIsClient } from "./use-client";
+import { buzz, useToast } from "./toast";
 
 /** A bottom sheet: slides up, drag the handle (or tap outside) to close. */
 export function Sheet({
@@ -85,13 +86,21 @@ export function Sheet({
 
 type FormAction = (prev: ActionResult | null, fd: FormData) => Promise<ActionResult>;
 
-/** A form inside a sheet that runs a server action and closes itself when it works. */
+/**
+ * A form inside a sheet that runs a server action.
+ * With `optimistic`, the sheet closes the moment you tap save and the save finishes in the
+ * background with a small toast, so you never wait on the network. `validate` catches mistakes
+ * first, in the browser, so the sheet only closes for a save that will work.
+ */
 export function SheetForm({
   action,
   onDone,
   submitLabel,
   children,
   beforeSubmit,
+  validate,
+  optimistic,
+  savedMessage,
 }: {
   action: FormAction;
   onDone: (result: ActionResult) => void;
@@ -99,10 +108,13 @@ export function SheetForm({
   children: ReactNode;
   /** Runs in the browser before the action, e.g. to upload a photo. Return an error message to stop. */
   beforeSubmit?: (fd: FormData) => Promise<string | null>;
+  validate?: (fd: FormData) => string | null;
+  optimistic?: { saving: string };
+  savedMessage?: string;
 }) {
+  const toast = useToast();
   const [clientError, setClientError] = useState<string | null>(null);
   const [state, run, pending] = useActionState<ActionResult | null, FormData>(async (prev, fd) => {
-    setClientError(null);
     if (beforeSubmit) {
       const err = await beforeSubmit(fd);
       if (err) return { ok: false, error: err };
@@ -114,12 +126,43 @@ export function SheetForm({
   useEffect(() => {
     if (state?.ok && handled.current !== state) {
       handled.current = state;
+      buzz();
+      if (savedMessage) toast.show(savedMessage, "success");
       onDone(state);
     }
-  }, [state, onDone]);
+  }, [state, onDone, savedMessage, toast]);
+
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    const fd = new FormData(e.currentTarget);
+    const err = validate?.(fd) ?? null;
+    setClientError(err);
+    if (err) {
+      e.preventDefault();
+      return;
+    }
+    if (!optimistic) return; // let the form action run as usual
+    e.preventDefault();
+    onDone({ ok: true });
+    const id = toast.show(optimistic.saving, "neutral", 0);
+    startTransition(async () => {
+      try {
+        if (beforeSubmit) {
+          const upErr = await beforeSubmit(fd);
+          if (upErr) return toast.update(id, upErr, "error", 6000);
+        }
+        const r = await action(null, fd);
+        if (r.ok) {
+          buzz();
+          toast.update(id, savedMessage ?? "Saved", "success");
+        } else toast.update(id, `Not saved: ${r.error}`, "error", 7000);
+      } catch {
+        toast.update(id, "Not saved. Check your connection and try again.", "error", 7000);
+      }
+    });
+  };
 
   return (
-    <form action={run} className="space-y-4 pb-4">
+    <form action={run} onSubmit={onSubmit} className="space-y-4 pb-4" noValidate={Boolean(validate)}>
       {children}
       <ErrorText>{clientError ?? (state && !state.ok ? state.error : null)}</ErrorText>
       <Button type="submit" size="lg" className="w-full" disabled={pending}>

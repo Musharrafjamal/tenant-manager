@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { getOverview } from "@/lib/data";
 import { formatMonthLong } from "@/lib/money";
 import { RoomsGrid } from "./rooms-grid";
+import { QuickEntry } from "./quick-entry";
 import { signOut } from "@/app/actions";
 
 export const metadata: Metadata = { title: "Rooms" };
 
 export default async function RoomsPage() {
-  const { rooms, totalDues, collectedThisMonth, occupied, asOf } = await getOverview();
+  const { rooms, tenants, totalDues, collectedThisMonth, occupied, asOf } = await getOverview();
   const owing = rooms.filter((r) => r.tenant && r.tenant.summary.dues > 0).length;
 
   return (
@@ -39,6 +40,20 @@ export default async function RoomsPage() {
           </p>
         </div>
       </div>
+
+      <QuickEntry
+        tenants={tenants
+          .filter((t) => !t.move_out_date)
+          .map((t) => ({
+            id: t.id,
+            name: t.name,
+            room: t.room?.name ?? null,
+            dues: t.summary.dues,
+            advanceLeft: t.summary.advanceBalance,
+            rent: Math.round(Number(t.monthly_rent) * 100),
+            hints: t.hints,
+          }))}
+      />
 
       <RoomsGrid
         rooms={rooms.map((r) => ({

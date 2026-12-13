@@ -1,16 +1,18 @@
 import "server-only";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { summarize, todayIST, type Summary } from "@/lib/money";
-import type { Bill, Payment, Room, Tenancy, Tenant } from "@/lib/types";
+import type { Bill, EntryHints, Payment, Room, Tenancy, Tenant } from "@/lib/types";
 
-export type TenantWithMoney = Tenant & { summary: Summary; room: Room | null };
+export type TenantWithMoney = Tenant & { summary: Summary; room: Room | null; hints: EntryHints };
 
 export type RoomOverview = Room & {
   tenant: TenantWithMoney | null;
   pastCount: number;
 };
 
-async function loadAll() {
+/** One read of everything per request, shared by the page and its metadata. */
+const loadAll = cache(async function loadAll() {
   const supabase = await createClient();
   const [rooms, tenants, tenancies, bills, payments] = await Promise.all([
     supabase.from("rooms").select("*").order("name"),
@@ -28,7 +30,7 @@ async function loadAll() {
     bills: (bills.data ?? []) as Bill[],
     payments: (payments.data ?? []) as Payment[],
   };
-}
+});
 
 function withMoney(
   t: Tenant,
@@ -39,11 +41,22 @@ function withMoney(
   const payments = all.payments.filter((p) => p.tenant_id === t.id);
   const open = all.tenancies.find((x) => x.tenant_id === t.id && !x.end_date);
   const room = open ? all.rooms.find((r) => r.id === open.room_id) ?? null : null;
-  return { ...t, room, summary: summarize(t, bills, payments, asOf) };
+  const lastPayment = [...payments].sort((a, b) => (a.paid_on < b.paid_on ? 1 : a.paid_on > b.paid_on ? -1 : a.created_at < b.created_at ? 1 : -1))[0];
+  const newest = (list: Bill[]) => [...list].sort((a, b) => (a.bill_month < b.bill_month ? 1 : -1))[0];
+  // The meter belongs to the room, so the last reading comes from the room's last bill.
+  const roomBill = room ? newest(all.bills.filter((b) => b.room_id === room.id)) : undefined;
+  const ownBill = newest(bills);
+  const hints: EntryHints = {
+    lastMethod: lastPayment?.method ?? null,
+    lastReading: roomBill ? Number(roomBill.current_reading) : undefined,
+    lastRate: ownBill ? Number(ownBill.rate_per_unit) : roomBill ? Number(roomBill.rate_per_unit) : undefined,
+    lastBillMonth: ownBill?.bill_month ?? null,
+  };
+  return { ...t, room, summary: summarize(t, bills, payments, asOf), hints };
 }
 
 /** Home screen: every room with its current tenant and what they owe. */
-export async function getOverview() {
+export const getOverview = cache(async () => {
   const all = await loadAll();
   const asOf = todayIST();
   const tenants = all.tenants.map((t) => withMoney(t, all, asOf));
@@ -64,9 +77,9 @@ export async function getOverview() {
   const freeIds = new Set(rooms.filter((r) => !r.tenant).map((r) => r.id));
   const freeRooms = all.rooms.filter((r) => freeIds.has(r.id));
   return { rooms, tenants, totalDues, collectedThisMonth, occupied, asOf, freeRooms };
-}
+});
 
-export async function getRoomDetail(id: string) {
+export const getRoomDetail = cache(async (id: string) => {
   const all = await loadAll();
   const room = all.rooms.find((r) => r.id === id);
   if (!room) return null;
@@ -86,9 +99,9 @@ export async function getRoomDetail(id: string) {
         .sort((a, b) => (a.bill_month < b.bill_month ? 1 : -1))[0] ?? null
     : null;
   return { room, stays, current, unassigned, lastBill, rooms: all.rooms.filter((r) => !r.archived) };
-}
+});
 
-export async function getTenantDetail(id: string) {
+export const getTenantDetail = cache(async (id: string) => {
   const all = await loadAll();
   const tenant = all.tenants.find((t) => t.id === id);
   if (!tenant) return null;
@@ -112,4 +125,4 @@ export async function getTenantDetail(id: string) {
     ? all.bills.filter((b) => b.room_id === roomId).sort((a, b) => (a.bill_month < b.bill_month ? 1 : -1))[0] ?? null
     : null;
   return { tenant: t, bills, payments, stays, freeRooms, lastRoomBill, asOf };
-}
+});

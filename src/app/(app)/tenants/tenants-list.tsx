@@ -64,7 +64,7 @@ export function TenantsList({ rows, freeRooms }: { rows: Row[]; freeRooms: Room[
         <ul className="mt-5 divide-y divide-line overflow-hidden rounded-[22px] bg-surface">
           {shown.map((r) => (
             <li key={r.id}>
-              <Link href={`/tenants/${r.id}`} className="flex items-center gap-4 px-5 py-4 active:bg-paper">
+              <Link href={`/tenants/${r.id}`} prefetch className="flex items-center gap-4 px-5 py-4 active:bg-paper">
                 <span className="grid size-11 shrink-0 place-items-center rounded-full bg-neel-soft text-[16px] font-semibold text-neel">
                   {initials(r.name)}
                 </span>

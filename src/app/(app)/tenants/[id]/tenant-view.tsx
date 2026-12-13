@@ -9,7 +9,7 @@ import { AssignRoomSheet, BillSheet, MoveOutSheet, PaymentSheet, TenantSheet } f
 import { BillsList, MonthsList, PaymentsList, Segments, type BillWithPhoto } from "@/components/ledger";
 import { BackLink, Button, ErrorText, Section } from "@/components/ui";
 import { formatDate, formatINR, toPaise, type Summary } from "@/lib/money";
-import type { Payment, Room, Tenancy, Tenant } from "@/lib/types";
+import type { EntryHints, Payment, Room, Tenancy, Tenant } from "@/lib/types";
 
 type Props = {
   tenant: Tenant;
@@ -19,18 +19,23 @@ type Props = {
   payments: Payment[];
   stays: (Tenancy & { room: Room | null })[];
   freeRooms: Room[];
-  lastReading?: number;
-  lastRate?: number;
+  hints: EntryHints;
 };
 
 type SheetName = "edit" | "bill" | "pay" | "room" | "moveout";
 
-export function TenantView({ tenant, room, summary, bills, payments, stays, freeRooms, lastReading, lastRate }: Props) {
-  const [sheet, setSheet] = useState<SheetName | null>(null);
+export function TenantView({ tenant, room, summary, bills, payments, stays, freeRooms, hints }: Props) {
+  const [sheet, setSheetRaw] = useState<SheetName | null>(null);
+  // Each opening gets a fresh form, so amounts and readings are refilled from the latest data.
+  const [openCount, setOpenCount] = useState(0);
+  const setSheet = useCallback((name: SheetName | null) => {
+    if (name) setOpenCount((n) => n + 1);
+    setSheetRaw(name);
+  }, []);
   const [tab, setTab] = useState<"months" | "bills" | "payments">("months");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const close = useCallback(() => setSheet(null), []);
+  const close = useCallback(() => setSheet(null), [setSheet]);
   const movedOut = Boolean(tenant.move_out_date);
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, question: string) => {
@@ -186,8 +191,25 @@ export function TenantView({ tenant, room, summary, bills, payments, stays, free
       </div>
 
       <TenantSheet open={sheet === "edit"} onClose={close} tenant={tenant} />
-      <BillSheet open={sheet === "bill"} onClose={close} tenantId={tenant.id} lastReading={lastReading} lastRate={lastRate} />
-      <PaymentSheet open={sheet === "pay"} onClose={close} tenantId={tenant.id} suggested={summary.dues} advanceLeft={summary.advanceBalance} />
+      <BillSheet
+        key={`bill-${openCount}`}
+        open={sheet === "bill"}
+        onClose={close}
+        tenantId={tenant.id}
+        lastReading={hints.lastReading}
+        lastRate={hints.lastRate}
+        lastBillMonth={hints.lastBillMonth}
+      />
+      <PaymentSheet
+        key={`pay-${openCount}`}
+        open={sheet === "pay"}
+        onClose={close}
+        tenantId={tenant.id}
+        suggested={summary.dues}
+        advanceLeft={summary.advanceBalance}
+        monthlyRent={toPaise(tenant.monthly_rent)}
+        lastMethod={hints.lastMethod}
+      />
       <AssignRoomSheet open={sheet === "room"} onClose={close} tenantId={tenant.id} rooms={freeRooms} moving={Boolean(room)} />
       <MoveOutSheet open={sheet === "moveout"} onClose={close} tenant={tenant} />
     </>

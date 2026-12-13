@@ -25,7 +25,7 @@ export default async function TenantPage(props: PageProps<"/tenants/[id]">) {
     for (const item of data ?? []) if (item.path && item.signedUrl) photos[item.path] = item.signedUrl;
   }
 
-  const { summary, room, ...tenant } = d.tenant;
+  const { summary, room, hints, ...tenant } = d.tenant;
   return (
     <TenantView
       tenant={tenant}
@@ -35,8 +35,7 @@ export default async function TenantPage(props: PageProps<"/tenants/[id]">) {
       payments={d.payments}
       stays={d.stays}
       freeRooms={d.freeRooms}
-      lastReading={d.lastRoomBill ? Number(d.lastRoomBill.current_reading) : undefined}
-      lastRate={d.bills[0] ? Number(d.bills[0].rate_per_unit) : d.lastRoomBill ? Number(d.lastRoomBill.rate_per_unit) : undefined}
+      hints={hints}
     />
   );
 }

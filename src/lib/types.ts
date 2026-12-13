@@ -61,3 +61,11 @@ export const METHOD_LABEL: Record<PaymentMethod, string> = {
   advance: "From advance",
   other: "Other",
 };
+
+/** What the entry forms prefill: last payment method, last meter reading and rate. */
+export type EntryHints = {
+  lastMethod: string | null;
+  lastReading: number | undefined;
+  lastRate: number | undefined;
+  lastBillMonth: string | null;
+};

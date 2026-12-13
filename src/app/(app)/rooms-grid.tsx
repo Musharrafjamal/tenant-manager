@@ -48,6 +48,7 @@ export function RoomsGrid({ rooms }: { rooms: Tile[] }) {
               <motion.div whileTap={{ scale: 0.97 }} transition={{ type: "spring", stiffness: 500, damping: 30 }}>
                 <Link
                   href={`/rooms/${r.id}`}
+                  prefetch
                   className={cx(
                     "flex aspect-[4/5] flex-col justify-between rounded-[22px] p-4",
                     tone === "empty" ? "bg-transparent ring-1 ring-inset ring-line-strong" : "bg-surface",

@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "2mb",
     },
+    // Keep visited screens for 30s so going back is instant. Any save clears this.
+    staleTimes: {
+      dynamic: 30,
+      static: 300,
+    },
   },
 };
 
