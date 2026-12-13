@@ -73,3 +73,22 @@ export type EntryHints = {
   lastRate: number | undefined;
   lastBillMonth: string | null;
 };
+
+export type DocumentKind = "id_proof" | "agreement" | "other";
+
+export type TenantDocument = {
+  id: string;
+  tenant_id: string;
+  kind: DocumentKind;
+  note: string | null;
+  file_path: string;
+  mime_type: string | null;
+  size_bytes: number | null;
+  created_at: string;
+};
+
+export const DOC_KIND_LABEL: Record<DocumentKind, string> = {
+  id_proof: "ID proof",
+  agreement: "Agreement",
+  other: "Other",
+};

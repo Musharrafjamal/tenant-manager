@@ -99,3 +99,11 @@ See `supabase/migrations/0001_init.sql`.
 5. Electricity bills with photo upload, payments.
 6. Tenant page by token, link sharing and regeneration.
 7. Manifest, icons, service worker; polish.
+
+## Tenant documents (added Dec 13)
+
+ID proof, agreements and other papers per tenant: photos (compressed to 2200px so text stays
+readable) or PDFs up to 10 MB, several at a time, each with a kind and an optional note.
+Files live in the private `tenant-docs` bucket under `<owner_id>/<tenant_id>/`, the table
+`tenant_documents` has owner-only RLS, and pages get links that expire after an hour.
+The tenant's shared page never reads documents. Migration: `0003_tenant_documents.sql`.

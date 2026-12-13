@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { METER_BUCKET } from "@/lib/env";
+import { DOCS_BUCKET, METER_BUCKET } from "@/lib/env";
 import { todayIST } from "@/lib/money";
 import { isValidSlot, unitName, type Slot } from "@/lib/units";
 
@@ -164,6 +164,9 @@ export async function deleteTenant(id: string): Promise<ActionResult> {
   const photos = await supabase.from("electricity_bills").select("photo_path").eq("tenant_id", id);
   const paths = (photos.data ?? []).map((p) => p.photo_path).filter(Boolean) as string[];
   if (paths.length) await supabase.storage.from(METER_BUCKET).remove(paths);
+  const docs = await supabase.from("tenant_documents").select("file_path").eq("tenant_id", id);
+  const docPaths = (docs.data ?? []).map((d) => d.file_path).filter(Boolean) as string[];
+  if (docPaths.length) await supabase.storage.from(DOCS_BUCKET).remove(docPaths);
   const res = await supabase.from("tenants").delete().eq("id", id);
   if (res.error) return fail(res.error.message);
   revalidatePath("/", "layout");
@@ -344,6 +347,54 @@ export async function addPayment(_prev: ActionResult | null, fd: FormData): Prom
 export async function deletePayment(id: string): Promise<ActionResult> {
   const supabase = await db();
   const res = await supabase.from("payments").delete().eq("id", id);
+  if (res.error) return fail(res.error.message);
+  return done();
+}
+
+// ---------------------------------------------------------------- documents
+
+const DOC_KINDS = ["id_proof", "agreement", "other"];
+
+/**
+ * Records documents the browser has already uploaded to the private bucket.
+ * Each path must sit in this landlord's folder for this tenant.
+ */
+export async function addDocuments(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const tenantId = str(fd, "tenant_id");
+  const kind = str(fd, "kind") || "other";
+  if (!DOC_KINDS.includes(kind)) return fail("Pick what kind of document it is.");
+  const paths = fd.getAll("file_path").map(String).filter(Boolean);
+  const types = fd.getAll("mime_type").map(String);
+  const sizes = fd.getAll("size_bytes").map((v) => Number(v));
+  if (!paths.length) return fail("Pick a photo or PDF.");
+  const supabase = await db();
+  const { data: claims } = await supabase.auth.getClaims();
+  const prefix = `${claims?.claims?.sub}/${tenantId}/`;
+  if (paths.some((p) => !p.startsWith(prefix) || p.includes(".."))) return fail("That upload didn't look right. Try again.");
+  const note = optional(fd, "note");
+  const res = await supabase.from("tenant_documents").insert(
+    paths.map((file_path, i) => ({
+      tenant_id: tenantId,
+      kind,
+      note,
+      file_path,
+      mime_type: types[i] || null,
+      size_bytes: Number.isFinite(sizes[i]) ? sizes[i] : null,
+    })),
+  );
+  if (res.error) {
+    await supabase.storage.from(DOCS_BUCKET).remove(paths);
+    return fail(res.error.message);
+  }
+  return done();
+}
+
+export async function deleteDocument(id: string): Promise<ActionResult> {
+  const supabase = await db();
+  const doc = await supabase.from("tenant_documents").select("file_path").eq("id", id).single();
+  if (doc.error) return fail(doc.error.message);
+  await supabase.storage.from(DOCS_BUCKET).remove([doc.data.file_path]);
+  const res = await supabase.from("tenant_documents").delete().eq("id", id);
   if (res.error) return fail(res.error.message);
   return done();
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTenantDetail } from "@/lib/data";
+import { getTenantDetail, getTenantDocuments } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
 import { METER_BUCKET } from "@/lib/env";
 import { TenantView } from "./tenant-view";
@@ -13,7 +13,7 @@ export async function generateMetadata(props: PageProps<"/tenants/[id]">): Promi
 
 export default async function TenantPage(props: PageProps<"/tenants/[id]">) {
   const { id } = await props.params;
-  const d = await getTenantDetail(id);
+  const [d, docs] = await Promise.all([getTenantDetail(id), getTenantDocuments(id)]);
   if (!d) notFound();
 
   // Short-lived links to the private meter photos.
@@ -36,6 +36,7 @@ export default async function TenantPage(props: PageProps<"/tenants/[id]">) {
       stays={d.stays}
       freeRooms={d.freeRooms}
       hints={hints}
+      docs={docs}
     />
   );
 }

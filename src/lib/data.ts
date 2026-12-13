@@ -3,7 +3,8 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { summarize, todayIST, type Summary } from "@/lib/money";
 import { compareUnits } from "@/lib/units";
-import type { Bill, EntryHints, Payment, Room, Tenancy, Tenant } from "@/lib/types";
+import type { Bill, EntryHints, Payment, Room, Tenancy, Tenant, TenantDocument } from "@/lib/types";
+import { DOCS_BUCKET } from "@/lib/env";
 
 export type TenantWithMoney = Tenant & {
   summary: Summary;
@@ -133,4 +134,22 @@ export const getTenantDetail = cache(async (id: string) => {
   const occupiedRoomIds = new Set(all.tenancies.filter((x) => !x.end_date).map((x) => x.room_id));
   const freeRooms = all.rooms.filter((r) => !r.archived && !occupiedRoomIds.has(r.id));
   return { tenant: t, bills, payments, stays, freeRooms, asOf };
+});
+
+/** A tenant's documents with short-lived links (1 hour). Landlord only: RLS checks his login. */
+export const getTenantDocuments = cache(async (tenantId: string) => {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("tenant_documents")
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  const docs = (data ?? []) as TenantDocument[];
+  const urls: Record<string, string> = {};
+  if (docs.length) {
+    const signed = await supabase.storage.from(DOCS_BUCKET).createSignedUrls(docs.map((d) => d.file_path), 60 * 60);
+    for (const item of signed.data ?? []) if (item.path && item.signedUrl) urls[item.path] = item.signedUrl;
+  }
+  return docs.map((d) => ({ ...d, url: urls[d.file_path] ?? null }));
 });

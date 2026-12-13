@@ -7,6 +7,7 @@ import { useOrigin } from "@/components/use-client";
 import { deleteBill, deletePayment, deleteTenant, regenerateLink } from "@/app/actions";
 import { AssignRoomSheet, BillSheet, MoveOutSheet, PaymentSheet, ReleaseRoomSheet, TenantSheet } from "@/components/forms";
 import { BillsList, MonthsList, PaymentsList, Segments, type BillWithPhoto } from "@/components/ledger";
+import { DocumentsSection, type DocWithUrl } from "@/components/documents";
 import { BackLink, Button, ErrorText, Section } from "@/components/ui";
 import { formatDate, formatINR, toPaise, type Summary } from "@/lib/money";
 import type { EntryHints, Payment, Room, Tenancy, Tenant } from "@/lib/types";
@@ -20,11 +21,12 @@ type Props = {
   stays: (Tenancy & { room: Room | null })[];
   freeRooms: Room[];
   hints: EntryHints;
+  docs: DocWithUrl[];
 };
 
 type SheetName = "edit" | "bill" | "pay" | "add-room" | "shift" | "free" | "moveout";
 
-export function TenantView({ tenant, rooms, summary, bills, payments, stays, freeRooms, hints }: Props) {
+export function TenantView({ tenant, rooms, summary, bills, payments, stays, freeRooms, hints, docs }: Props) {
   const [freeing, setFreeing] = useState<Room | null>(null);
   const [sheet, setSheetRaw] = useState<SheetName | null>(null);
   // Each opening gets a fresh form, so amounts and readings are refilled from the latest data.
@@ -153,6 +155,8 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
           </AnimatePresence>
         </div>
       </div>
+
+      <DocumentsSection tenantId={tenant.id} tenantName={tenant.name} docs={docs} />
 
       {stays.length ? (
         <Section title="Rooms">

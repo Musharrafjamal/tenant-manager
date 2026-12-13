@@ -17,6 +17,7 @@ import { createClient } from "@/lib/supabase/client";
 import { METER_BUCKET } from "@/lib/env";
 import type { EntryHints, Room, Tenant } from "@/lib/types";
 import { ALL_SLOTS, CAPACITY, FLOORS, slotKey, slotLabel, unitName, type Slot, type UnitKind } from "@/lib/units";
+import { compressImage } from "@/lib/image";
 import { Sheet, SheetForm } from "./sheet";
 import { Field, Input, TextArea, cx } from "./ui";
 
@@ -366,23 +367,6 @@ export function MoveOutSheet({ open, onClose, tenant, roomCount = 1 }: SheetProp
 }
 
 // ---------------------------------------------------------------- electricity
-
-/** Shrinks a phone photo to at most 1600px on the long side, as JPEG. */
-async function compressImage(file: File): Promise<Blob> {
-  if (!file.type.startsWith("image/")) throw new Error("Pick a photo of the meter.");
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.82));
-    return blob ?? file;
-  } catch {
-    return file; // e.g. HEIC on some browsers: upload as is
-  }
-}
 
 /** The month after the last bill, but never later than this month. */
 function nextBillMonth(lastBillMonth?: string | null) {
