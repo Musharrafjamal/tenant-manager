@@ -96,7 +96,7 @@ export default async function TenantPortal(props: PageProps<"/t/[token]">) {
         </section>
       ) : null}
 
-      <PortalTabs charges={summary.charges} bills={bills} payments={payments} />
+      <PortalTabs charges={summary.charges} months={summary.months} bills={bills} payments={payments} />
 
       <p className="mt-10 px-1 text-center text-[13px] text-muted">
         This page is only for you. If something looks wrong, please talk to your landlord.

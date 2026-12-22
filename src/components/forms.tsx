@@ -12,7 +12,7 @@ import {
   saveRoom,
   updateTenant,
 } from "@/app/actions";
-import { billAmount, billUnits, formatINR, todayIST } from "@/lib/money";
+import { billAmount, billUnits, formatINR, previewPayment, todayIST, type Charge } from "@/lib/money";
 import { METER_BUCKET } from "@/lib/env";
 import type { EntryHints, Payment, Room, Tenant } from "@/lib/types";
 import { ALL_SLOTS, CAPACITY, FLOORS, slotKey, slotLabel, unitName, type Slot, type UnitKind } from "@/lib/units";
@@ -579,6 +579,40 @@ const METHOD_CHOICES = [
 
 const rupees = (paise: number) => String(Math.round(paise) / 100);
 
+/** "Clears Rent for Oct 2026 and ₹500 of Electricity for Nov 2026", oldest first. */
+function ClearsPreview({ charges, amount }: { charges: Charge[]; amount: string }) {
+  const paise = Math.round(Number(amount.replace(/,/g, "")) * 100);
+  if (!Number.isFinite(paise) || paise <= 0) return null;
+  const { lines, credit } = previewPayment(charges, paise);
+  if (!lines.length && !credit) return null;
+  const shown = lines.slice(0, 4);
+  return (
+    <div className="rounded-2xl bg-paper px-4 py-3 text-[13px] text-ink-soft" aria-live="polite">
+      <p className="font-medium text-ink">{lines.length ? "This clears, oldest first" : "Nothing is due"}</p>
+      <ul className="figures mt-1.5 space-y-1">
+        {shown.map((l) => (
+          <li key={l.key} className="flex justify-between gap-3">
+            <span className="min-w-0 truncate">{l.clears ? l.label : `Part of ${l.label}`}</span>
+            <span className="shrink-0">{formatINR(l.amount)}</span>
+          </li>
+        ))}
+        {lines.length > shown.length ? (
+          <li className="flex justify-between gap-3">
+            <span>{lines.length - shown.length} more</span>
+            <span className="shrink-0">{formatINR(lines.slice(shown.length).reduce((s, l) => s + l.amount, 0))}</span>
+          </li>
+        ) : null}
+        {credit > 0 ? (
+          <li className="flex justify-between gap-3 text-paid">
+            <span>Kept as credit for next month</span>
+            <span className="shrink-0">{formatINR(credit)}</span>
+          </li>
+        ) : null}
+      </ul>
+    </div>
+  );
+}
+
 function validatePayment(fd: FormData, advanceLeft: number) {
   const amount = Number(String(fd.get("amount") ?? "").replace(/,/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) return "Enter the amount paid.";
@@ -597,10 +631,13 @@ export function PaymentSheet({
   advanceLeft,
   monthlyRent,
   lastMethod,
+  charges,
 }: SheetProps & {
   tenantId: string;
   tenantName?: string;
   suggested: number;
+  /** The tenant's charges, so the sheet can show which months this payment clears. */
+  charges?: Charge[];
   advanceLeft: number;
   monthlyRent?: number;
   lastMethod?: string | null;
@@ -669,6 +706,7 @@ export function PaymentSheet({
             ))}
           </div>
         ) : null}
+        {charges ? <ClearsPreview charges={charges} amount={amount} /> : null}
         <div>
           <span className="mb-1.5 block text-[13px] font-medium text-ink-soft">Paid by</span>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Paid by">

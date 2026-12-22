@@ -52,6 +52,7 @@ export function HomeScreen() {
             room: t.rooms.map((x) => x.name).join(", ") || null,
             dues: t.summary.dues,
             advanceLeft: t.summary.advanceBalance,
+            charges: t.summary.charges,
             rent: Math.round(Number(t.monthly_rent) * 100),
             hints: t.hints,
           }))}

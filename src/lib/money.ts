@@ -65,6 +65,24 @@ export type Summary = {
   advanceUsed: number; // paise
   advanceBalance: number; // paise, never negative
   charges: Charge[]; // oldest first
+  months: MonthRow[]; // oldest first
+};
+
+/**
+ * One calendar month of a tenant's account. The balance carries forward:
+ * each month's closing balance is the next month's opening balance.
+ * Positive balances are owed by the tenant, negative ones are credit.
+ */
+export type MonthRow = {
+  month: ISODate; // first day of the month, "YYYY-MM-01"
+  opening: number; // paise carried in from earlier months
+  charges: Charge[]; // charges that fell due this month, with their oldest-first status
+  charged: number; // paise
+  received: number; // paise paid during this month
+  closing: number; // opening + charged - received, carried to the next month
+  /** Paise of this month's own charges that are still unpaid today. */
+  pending: number;
+  status: ChargeStatus | null; // null when nothing was charged this month
 };
 
 export const toPaise = (value: number | string | null | undefined): number => {
@@ -196,7 +214,7 @@ export function summarize(
   const totalPaid = payments.reduce((s, p) => s + toPaise(p.amount), 0);
   const advancePaid = toPaise(tenant.advance_amount);
   const advanceUsed = payments.filter((p) => p.method === "advance").reduce((s, p) => s + toPaise(p.amount), 0);
-  return {
+  const summary: Summary = {
     totalCharged,
     totalPaid,
     dues: Math.max(0, totalCharged - totalPaid),
@@ -205,7 +223,61 @@ export function summarize(
     advanceUsed,
     advanceBalance: Math.max(0, advancePaid - advanceUsed),
     charges: allocate(base, totalPaid),
+    months: [],
   };
+  summary.months = monthlyStatement(summary.charges, payments, asOf);
+  return summary;
+}
+
+const monthStart = (iso: ISODate) => `${iso.slice(0, 7)}-01`;
+
+/** Groups charges and payments by calendar month, with the balance carried forward month to month. */
+export function monthlyStatement(charges: Charge[], payments: PaymentMoney[], asOf: ISODate): MonthRow[] {
+  const dates = [...charges.map((c) => c.date), ...payments.map((p) => p.paid_on)];
+  if (!dates.length) return [];
+  const first = monthStart(dates.reduce((a, b) => (a < b ? a : b)));
+  const lastDate = [asOf, ...dates].reduce((a, b) => (a > b ? a : b));
+  const last = monthStart(lastDate);
+  const rows: MonthRow[] = [];
+  let balance = 0;
+  for (let m = first, i = 0; m <= last && i < 1200; m = addMonths(m, 1), i++) {
+    const prefix = m.slice(0, 7);
+    const own = charges.filter((c) => c.date.startsWith(prefix));
+    const charged = own.reduce((s, c) => s + c.amount, 0);
+    const received = payments.filter((p) => p.paid_on.startsWith(prefix)).reduce((s, p) => s + toPaise(p.amount), 0);
+    const pending = own.reduce((s, c) => s + (c.amount - c.paid), 0);
+    const status: ChargeStatus | null = !own.length
+      ? null
+      : own.every((c) => c.status === "paid")
+        ? "paid"
+        : own.every((c) => c.status === "due")
+          ? "due"
+          : "partial";
+    const opening = balance;
+    balance = opening + charged - received;
+    rows.push({ month: m, opening, charges: own, charged, received, closing: balance, pending, status });
+  }
+  return rows;
+}
+
+export type AllocationLine = { key: string; label: string; amount: number; clears: boolean };
+
+/**
+ * What a new payment would pay off, oldest unpaid charge first.
+ * Anything left over is returned as credit.
+ */
+export function previewPayment(charges: Charge[], amount: number): { lines: AllocationLine[]; credit: number } {
+  let left = Math.max(0, Math.round(amount));
+  const lines: AllocationLine[] = [];
+  for (const c of charges) {
+    if (left <= 0) break;
+    const open = c.amount - c.paid;
+    if (open <= 0) continue;
+    const take = Math.min(open, left);
+    left -= take;
+    lines.push({ key: c.key, label: c.label, amount: take, clears: take >= open });
+  }
+  return { lines, credit: left };
 }
 
 const inrWhole = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });

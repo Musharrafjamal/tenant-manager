@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { formatDate, formatINR, formatMonthLong, toPaise, type Charge } from "@/lib/money";
+import { formatDate, formatINR, formatMonthLong, toPaise, type Charge, type ChargeStatus, type MonthRow } from "@/lib/money";
 import { METHOD_LABEL, type Bill, type Payment } from "@/lib/types";
 import { StatusPill, cx } from "./ui";
 
@@ -49,27 +49,80 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-[22px] bg-surface px-5 py-6 text-[15px] text-muted">{children}</p>;
 }
 
-/** Month-by-month charges, newest first, each with paid / part paid / due. */
-export function MonthsList({ charges }: { charges: Charge[] }) {
-  if (!charges.length) return <Empty>Nothing has been charged yet.</Empty>;
+const shortLabel = (c: Charge) =>
+  c.kind === "rent" ? `Rent, due ${formatDate(c.date)}` : c.label.replace(/ for [^,]+/, "");
+
+/**
+ * Month-by-month account, newest first. Each month opens with what was carried in,
+ * adds that month's rent and electricity, takes off what was paid, and carries the rest forward.
+ * Payments always clear the oldest unpaid charge first, so each line shows paid, part paid or due.
+ */
+export function MonthsList({ months }: { months: MonthRow[] }) {
+  if (!months.length) return <Empty>Nothing has been charged yet.</Empty>;
   return (
     <List>
-      {[...charges].reverse().map((c) => (
-        <li key={c.key} className="flex items-center justify-between gap-3 px-5 py-4">
-          <div className="min-w-0">
-            <p className="truncate text-[15px] font-medium">{c.label}</p>
-            <p className="text-[13px] text-muted">
-              {c.kind === "rent" ? `Due ${formatDate(c.date)}` : "Electricity"}
-              {c.status === "partial" ? `, ${formatINR(c.amount - c.paid)} left` : ""}
-            </p>
+      {[...months].reverse().map((m, i) => (
+        <li key={m.month} className="px-5 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[15px] font-medium">{formatMonthLong(m.month)}</p>
+            {m.status ? <StatusPill status={m.status} /> : null}
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="figures text-[15px] font-semibold">{formatINR(c.amount)}</span>
-            <StatusPill status={c.status} />
+          <dl className="figures mt-3 space-y-1.5 text-[14px]">
+            {m.opening !== 0 ? (
+              <Line label={m.opening > 0 ? "Carried from earlier" : "Credit from earlier"} value={formatINR(Math.abs(m.opening))} soft />
+            ) : null}
+            {m.charges.map((c) => (
+              <Line
+                key={c.key}
+                label={shortLabel(c)}
+                note={c.status === "paid" ? "paid" : c.status === "partial" ? `${formatINR(c.amount - c.paid)} left` : "due"}
+                noteTone={c.status}
+                value={formatINR(c.amount)}
+              />
+            ))}
+            {m.received > 0 ? <Line label="Paid this month" value={`− ${formatINR(m.received)}`} tone="paid" /> : null}
+          </dl>
+          <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-[14px]">
+            <span className="text-ink-soft">
+              {m.closing > 0 ? (i === 0 ? "Pending now" : "Pending, carried forward") : m.closing < 0 ? "Paid ahead" : "All cleared"}
+            </span>
+            <span className={cx("figures font-semibold", m.closing > 0 ? "text-due" : "text-paid")}>
+              {m.closing === 0 ? formatINR(0) : formatINR(Math.abs(m.closing))}
+            </span>
           </div>
         </li>
       ))}
     </List>
+  );
+}
+
+function Line({
+  label,
+  value,
+  note,
+  noteTone,
+  tone,
+  soft,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  noteTone?: ChargeStatus;
+  tone?: "paid";
+  soft?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className={cx("min-w-0 truncate", soft ? "text-muted" : "text-ink-soft")}>
+        {label}
+        {note ? (
+          <span className={cx("ml-1.5 text-[12px]", noteTone === "paid" ? "text-paid" : noteTone === "partial" ? "text-ink-soft" : "text-due")}>
+            {note}
+          </span>
+        ) : null}
+      </dt>
+      <dd className={cx("shrink-0", tone === "paid" ? "text-paid" : soft ? "text-muted" : "text-ink")}>{value}</dd>
+    </div>
   );
 }
 

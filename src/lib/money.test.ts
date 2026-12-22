@@ -174,3 +174,98 @@ describe("several meters", () => {
     expect(charges.reduce((s, c) => s + c.amount, 0)).toBe(24000);
   });
 });
+
+describe("monthly statement and carry-forward", () => {
+  const pay = (id: string, amount: number, paid_on: string, method = "upi") => ({ id, amount, paid_on, method });
+  const bill = (id: string, month: string, amount: number) => ({
+    id, bill_month: month, previous_reading: 0, current_reading: 0, rate_per_unit: 0, amount,
+  });
+  const t = tenant({ move_in_date: "2026-09-05", monthly_rent: 5000, advance_amount: 10000 });
+
+  it("carries an unpaid balance forward, month to month", () => {
+    const s = summarize(t, [bill("b1", "2026-09-30", 400)], [pay("p1", 3000, "2026-09-06")], "2026-11-20");
+    const months = s.months.map((m) => [m.month, m.opening / 100, m.charged / 100, m.received / 100, m.closing / 100]);
+    expect(months).toEqual([
+      ["2026-09-01", 0, 5400, 3000, 2400],
+      ["2026-10-01", 2400, 5000, 0, 7400],
+      ["2026-11-01", 7400, 5000, 0, 12400],
+    ]);
+    expect(s.dues).toBe(1240000);
+  });
+
+  it("each month opens with the last month's closing, and the last closing is what is owed", () => {
+    const s = summarize(
+      t,
+      [bill("b1", "2026-09-30", 450.5), bill("b2", "2026-10-31", 612.25)],
+      [pay("p1", 2500, "2026-09-10"), pay("p2", 9000, "2026-10-20"), pay("p3", 1, "2026-12-01")],
+      "2026-12-22",
+    );
+    for (let i = 1; i < s.months.length; i++) expect(s.months[i].opening).toBe(s.months[i - 1].closing);
+    expect(s.months.at(-1)!.closing).toBe(s.dues - s.credit);
+  });
+
+  it("a part payment clears the oldest month first and leaves the newer month due", () => {
+    const s = summarize(t, [], [pay("p1", 7000, "2026-10-10")], "2026-10-15");
+    const [sep, oct] = s.months;
+    expect(sep.status).toBe("paid");
+    expect(sep.pending).toBe(0);
+    expect(oct.status).toBe("partial");
+    expect(oct.pending).toBe(300000);
+    expect(s.dues).toBe(300000);
+  });
+
+  it("several months behind: every month stays due until a payment reaches it", () => {
+    const s = summarize(t, [], [], "2026-12-22");
+    expect(s.months.map((m) => m.status)).toEqual(["due", "due", "due", "due"]);
+    expect(s.dues).toBe(2000000);
+    const after = summarize(t, [], [pay("p1", 12000, "2026-12-22")], "2026-12-22");
+    expect(after.months.map((m) => m.status)).toEqual(["paid", "paid", "partial", "due"]);
+    expect(after.dues).toBe(800000);
+  });
+
+  it("paying more than is owed keeps the extra as credit, used by the next month", () => {
+    const s = summarize(t, [], [pay("p1", 8000, "2026-09-05")], "2026-09-20");
+    expect(s.dues).toBe(0);
+    expect(s.credit).toBe(300000);
+    expect(s.months.at(-1)!.closing).toBe(-300000);
+    const next = summarize(t, [], [pay("p1", 8000, "2026-09-05")], "2026-10-10");
+    expect(next.months[1].opening).toBe(-300000);
+    expect(next.months[1].status).toBe("partial");
+    expect(next.dues).toBe(200000);
+  });
+
+  it("rent paid out of the advance clears dues and lowers the advance left", () => {
+    const s = summarize(t, [], [pay("p1", 5000, "2026-10-05", "advance")], "2026-10-05");
+    expect(s.dues).toBe(500000);
+    expect(s.advanceBalance).toBe(500000);
+    expect(s.months[0].status).toBe("paid");
+  });
+
+  it("a month with only a payment still shows, so the carry-forward has no gaps", () => {
+    const moved = tenant({ move_in_date: "2026-09-05", move_out_date: "2026-10-05", monthly_rent: 5000 });
+    const s = summarize(moved, [], [pay("p1", 2000, "2026-12-01")], "2026-12-22");
+    expect(s.months.map((m) => m.month)).toEqual(["2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"]);
+    expect(s.months[2]).toMatchObject({ status: null, opening: 500000, closing: 500000 });
+    expect(s.months[3].closing).toBe(300000);
+  });
+});
+
+describe("previewPayment", () => {
+  it("names what a new payment clears, oldest first, and the credit left over", async () => {
+    const { previewPayment } = await import("./money");
+    const s = summarize(tenant({ move_in_date: "2026-09-05", monthly_rent: 5000 }), [], [pay2("p1", 2000)], "2026-10-10");
+    const p = previewPayment(s.charges, 900000);
+    expect(p.lines.map((l) => [l.label, l.amount / 100, l.clears])).toEqual([
+      ["Rent for Sept 2026", 3000, true],
+      ["Rent for Oct 2026", 5000, true],
+    ]);
+    expect(p.credit).toBe(100000);
+    expect(previewPayment(s.charges, 100000).lines).toEqual([
+      { key: "rent:2026-09-05", label: "Rent for Sept 2026", amount: 100000, clears: false },
+    ]);
+  });
+});
+
+function pay2(id: string, amount: number) {
+  return { id, amount, paid_on: "2026-09-05", method: "cash" };
+}

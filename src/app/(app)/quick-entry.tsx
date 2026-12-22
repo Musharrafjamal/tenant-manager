@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useState } from "react";
 import { BillSheet, PaymentSheet } from "@/components/forms";
+import type { Charge } from "@/lib/money";
 import { Sheet } from "@/components/sheet";
 import { cx } from "@/components/ui";
 import { formatINR } from "@/lib/money";
@@ -15,6 +16,7 @@ export type QuickTenant = {
   dues: number;
   advanceLeft: number;
   rent: number;
+  charges: Charge[];
   hints: EntryHints;
 };
 
@@ -90,6 +92,7 @@ export function QuickEntry({ tenants }: { tenants: QuickTenant[] }) {
           tenantId={picked.id}
           tenantName={picked.name}
           suggested={picked.dues}
+          charges={picked.charges}
           advanceLeft={picked.advanceLeft}
           monthlyRent={picked.rent}
           lastMethod={picked.hints.lastMethod}

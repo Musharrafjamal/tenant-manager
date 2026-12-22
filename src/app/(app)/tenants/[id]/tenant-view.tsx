@@ -144,7 +144,7 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
               exit={{ opacity: 0, x: -12 }}
               transition={{ duration: 0.18 }}
             >
-              {tab === "months" ? <MonthsList charges={summary.charges} /> : null}
+              {tab === "months" ? <MonthsList months={summary.months} /> : null}
               {tab === "bills" ? (
                 <BillsList
                   bills={bills}
@@ -240,6 +240,7 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
         onClose={close}
         tenantId={tenant.id}
         suggested={summary.dues}
+        charges={summary.charges}
         advanceLeft={summary.advanceBalance}
         monthlyRent={toPaise(tenant.monthly_rent)}
         lastMethod={hints.lastMethod}
