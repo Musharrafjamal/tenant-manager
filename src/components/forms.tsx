@@ -7,7 +7,6 @@ import {
   addPayment,
   assignRoom,
   createTenant,
-  moveOut,
   releaseRoom,
   saveRoom,
   updateTenant,
@@ -343,23 +342,6 @@ export function PickTenantSheet({
         <button type="button" onClick={onAddNew} className="text-[15px] font-medium text-neel">
           Add a new tenant instead
         </button>
-      </SheetForm>
-    </Sheet>
-  );
-}
-
-export function MoveOutSheet({ open, onClose, tenant, roomCount = 1 }: SheetProps & { tenant: Tenant; roomCount?: number }) {
-  return (
-    <Sheet open={open} onClose={onClose} title={`Move ${tenant.name.split(" ")[0]} out`}>
-      <SheetForm action={moveOut} onDone={onClose} submitLabel="Move out" savedMessage="Moved out">
-        <input type="hidden" name="tenant_id" value={tenant.id} />
-        <p className="text-[15px] leading-relaxed text-ink-soft">
-          {roomCount > 1 ? `All ${roomCount} of their rooms become free` : "The room becomes free"} and rent stops after this
-          date. Their bills, payments and link stay, so you can still settle dues.
-        </p>
-        <Field label="Move-out date">
-          <Input name="date" type="date" defaultValue={todayIST()} min={tenant.move_in_date} required />
-        </Field>
       </SheetForm>
     </Sheet>
   );

@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { METER_BUCKET } from "@/lib/env";
-import { summarize, todayIST } from "@/lib/money";
+import { summarize, todayIST, type ExtraMoney } from "@/lib/money";
 import type { Bill, Payment, Room, Tenancy, Tenant } from "@/lib/types";
 
 const TOKEN_RE = /^[a-f0-9]{32,128}$/;
@@ -17,22 +17,26 @@ export async function getPortal(token: string) {
   if (!admin) return { status: "not-configured" as const };
 
   const t = await admin.from("tenants").select("*").eq("share_token", token).maybeSingle();
-  if (t.error || !t.data) return { status: "not-found" as const };
+  if (t.error || !t.data || t.data.deleted_at) return { status: "not-found" as const };
   const tenant = t.data as Tenant;
 
-  const [stays, bills, payments] = await Promise.all([
+  const [stays, bills, payments, extras, settlements] = await Promise.all([
     admin.from("tenancies").select("*").eq("tenant_id", tenant.id).order("start_date", { ascending: false }),
     admin.from("electricity_bills").select("*").eq("tenant_id", tenant.id).order("bill_month", { ascending: false }),
     admin.from("payments").select("*").eq("tenant_id", tenant.id).order("paid_on", { ascending: false }),
+    admin.from("extra_charges").select("id, kind, amount, charged_on, note, deleted_at").eq("tenant_id", tenant.id),
+    admin.from("settlements").select("settled_on, refund_amount, refund_paid_on, collect_amount, deleted_at").eq("tenant_id", tenant.id),
   ]);
+  const extraRows = (extras.error ? [] : extras.data ?? []).filter((x) => !x.deleted_at) as ExtraMoney[];
+  const settlementRows = (settlements.error ? [] : settlements.data ?? []).filter((x) => !x.deleted_at);
   const tenancies = (stays.data ?? []) as Tenancy[];
   const roomIds = [...new Set(tenancies.map((s) => s.room_id))];
   const rooms = roomIds.length
     ? (((await admin.from("rooms").select("id, name").in("id", roomIds)).data ?? []) as Pick<Room, "id" | "name">[])
     : [];
 
-  const billRows = (bills.data ?? []) as Bill[];
-  const paymentRows = (payments.data ?? []) as Payment[];
+  const billRows = ((bills.data ?? []) as Bill[]).filter((b) => !b.deleted_at);
+  const paymentRows = ((payments.data ?? []) as Payment[]).filter((p) => !p.deleted_at);
   const paths = billRows.map((b) => b.photo_path).filter(Boolean) as string[];
   const photos: Record<string, string> = {};
   if (paths.length) {
@@ -55,8 +59,9 @@ export async function getPortal(token: string) {
       monthly_rent: tenant.monthly_rent,
     },
     roomNames: openRoomIds.map(nameOf).filter(Boolean) as string[],
-    summary: summarize(tenant, named, paymentRows, asOf),
-    bills: named.map((b) => ({ ...b, owner_id: undefined, photoUrl: b.photo_path ? photos[b.photo_path] ?? null : null })),
-    payments: paymentRows.map((p) => ({ ...p, owner_id: undefined })),
+    summary: summarize(tenant, named, paymentRows, asOf, extraRows, settlementRows),
+    settlement: settlementRows.sort((a, b) => (a.settled_on < b.settled_on ? 1 : -1))[0] ?? null,
+    bills: named.map((b) => ({ ...b, owner_id: undefined, deleted_at: undefined, photoUrl: b.photo_path ? photos[b.photo_path] ?? null : null })),
+    payments: paymentRows.map((p) => ({ ...p, owner_id: undefined, deleted_at: undefined })),
   };
 }

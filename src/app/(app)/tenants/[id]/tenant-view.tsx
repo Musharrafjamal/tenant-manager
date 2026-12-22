@@ -6,13 +6,14 @@ import { useCallback, useState, useTransition } from "react";
 import { useOrigin } from "@/components/use-client";
 import { useRouter } from "next/navigation";
 import { refreshData } from "@/lib/store";
-import { deleteBill, deletePayment, deleteTenant, regenerateLink } from "@/app/actions";
-import { AssignRoomSheet, BillSheet, MoveOutSheet, PaymentSheet, ReleaseRoomSheet, TenantSheet } from "@/components/forms";
+import { deleteBill, deleteCharge, deletePayment, deleteTenant, regenerateLink } from "@/app/actions";
+import { AssignRoomSheet, BillSheet, PaymentSheet, ReleaseRoomSheet, TenantSheet } from "@/components/forms";
+import { ChargeSheet, OpeningSheet, SettleSheet, SettlementCard, type Ledger } from "@/components/settle";
 import { BillsList, MonthsList, PaymentsList, Segments, type BillWithPhoto } from "@/components/ledger";
 import { DocumentsSection, type DocWithUrl } from "@/components/documents";
 import { BackLink, Button, ErrorText, Section } from "@/components/ui";
-import { formatDate, formatINR, toPaise, type Summary } from "@/lib/money";
-import type { EntryHints, Payment, Room, Tenancy, Tenant } from "@/lib/types";
+import { EXTRA_LABEL, formatDate, formatINR, toPaise, type Summary } from "@/lib/money";
+import type { EntryHints, ExtraCharge, Payment, Room, Settlement, Tenancy, Tenant } from "@/lib/types";
 
 type Props = {
   tenant: Tenant;
@@ -24,11 +25,14 @@ type Props = {
   freeRooms: Room[];
   hints: EntryHints;
   docs: DocWithUrl[];
+  extras: ExtraCharge[];
+  settlement: Settlement | null;
+  ledger: Ledger;
 };
 
-type SheetName = "edit" | "bill" | "pay" | "add-room" | "shift" | "free" | "moveout";
+type SheetName = "edit" | "bill" | "pay" | "add-room" | "shift" | "free" | "moveout" | "settle" | "opening" | "charge";
 
-export function TenantView({ tenant, rooms, summary, bills, payments, stays, freeRooms, hints, docs }: Props) {
+export function TenantView({ tenant, rooms, summary, bills, payments, stays, freeRooms, hints, docs, extras, settlement, ledger }: Props) {
   const [freeing, setFreeing] = useState<Room | null>(null);
   const router = useRouter();
   const [sheet, setSheetRaw] = useState<SheetName | null>(null);
@@ -55,6 +59,8 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
   };
 
   const chargeFor = (billId: string) => summary.charges.find((c) => c.billId === billId);
+  const pastDues = extras.find((x) => x.kind === "past_dues") ?? null;
+  const otherCharges = extras.filter((x) => x.kind !== "past_dues");
 
   return (
     <>
@@ -111,6 +117,12 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
           </dd>
           <dt className="text-muted">Paid so far</dt>
           <dd className="figures text-right font-medium">{formatINR(summary.totalPaid)}</dd>
+          {tenant.ledger_start ? (
+            <>
+              <dt className="text-muted">Rent counted from</dt>
+              <dd className="text-right font-medium">{formatDate(tenant.ledger_start)}</dd>
+            </>
+          ) : null}
         </dl>
         <div className="mt-5 grid grid-cols-2 gap-2">
           <Button onClick={() => setSheet("pay")}>Record payment</Button>
@@ -118,7 +130,25 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
             Add bill
           </Button>
         </div>
+        <div className="mt-3 flex justify-center gap-5 text-[14px] font-medium text-neel">
+          <button onClick={() => setSheet("opening")}>{pastDues ? "Edit dues from before" : "Dues from before the app"}</button>
+          <button onClick={() => setSheet("charge")}>Add a charge</button>
+        </div>
       </div>
+
+      {settlement ? (
+        <SettlementCard settlement={settlement} duesNow={summary.dues} tenantName={tenant.name} />
+      ) : movedOut ? (
+        <div className="mt-6 rounded-[22px] bg-surface p-5">
+          <p className="text-[15px] text-ink-soft">
+            {tenant.name.split(" ")[0]} moved out on {formatDate(tenant.move_out_date)}. Set the advance of{" "}
+            <span className="figures font-medium text-ink">{formatINR(summary.advanceBalance)}</span> against what they owe.
+          </p>
+          <Button className="mt-4 w-full" onClick={() => setSheet("settle")}>
+            Settle the advance
+          </Button>
+        </div>
+      ) : null}
 
       <ShareCard token={tenant.share_token} name={tenant.name} onRegenerate={() =>
         run(() => regenerateLink(tenant.id), "Make a new link? The link you shared before will stop working.")
@@ -149,16 +179,40 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
                 <BillsList
                   bills={bills}
                   statusFor={chargeFor}
-                  onDelete={(id) => run(() => deleteBill(id), "Delete this bill and its photo?")}
+                  onDelete={(id) => run(() => deleteBill(id), "Move this bill to Trash? You can restore it from there.")}
                 />
               ) : null}
               {tab === "payments" ? (
-                <PaymentsList payments={payments} onDelete={(id) => run(() => deletePayment(id), "Delete this payment?")} />
+                <PaymentsList payments={payments} onDelete={(id) => run(() => deletePayment(id), "Move this payment to Trash? You can restore it from there.")} />
               ) : null}
             </motion.div>
           </AnimatePresence>
         </div>
       </div>
+
+      {otherCharges.length ? (
+        <Section title="Other charges">
+          <ul className="divide-y divide-line overflow-hidden rounded-[22px] bg-surface">
+            {otherCharges.map((x) => (
+              <li key={x.id} className="flex items-center justify-between gap-3 px-5 py-4">
+                <div className="min-w-0">
+                  <span className="block truncate text-[15px] font-medium">
+                    {EXTRA_LABEL[x.kind]}
+                    {x.note ? `: ${x.note}` : ""}
+                  </span>
+                  <span className="block text-[13px] text-muted">{formatDate(x.charged_on)}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="figures text-[15px] font-semibold">{formatINR(toPaise(x.amount))}</span>
+                  <button onClick={() => run(() => deleteCharge(x.id), "Move this charge to Trash?")} className="text-[13px] text-muted">
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       <DocumentsSection tenantId={tenant.id} tenantName={tenant.name} docs={docs} />
 
@@ -218,7 +272,7 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
               const r = await deleteTenant(tenant.id);
               if (r.ok) router.push("/tenants");
               return r;
-            }, `Delete ${tenant.name} with all their bills and payments? This can't be undone.`)
+            }, `Move ${tenant.name} to Trash with their bills and payments? Their rooms become free. You can restore them from Trash.`)
           }
           className="block w-full py-3 text-center text-[15px] font-medium text-due"
         >
@@ -248,7 +302,10 @@ export function TenantView({ tenant, rooms, summary, bills, payments, stays, fre
       <AssignRoomSheet key={`add-${openCount}`} open={sheet === "add-room"} onClose={close} tenantId={tenant.id} rooms={freeRooms} currentRooms={rooms} mode="add" />
       <AssignRoomSheet key={`shift-${openCount}`} open={sheet === "shift"} onClose={close} tenantId={tenant.id} rooms={freeRooms} currentRooms={rooms} mode="shift" />
       <ReleaseRoomSheet open={sheet === "free"} onClose={close} tenantId={tenant.id} room={freeing} />
-      <MoveOutSheet open={sheet === "moveout"} onClose={close} tenant={tenant} roomCount={rooms.length} />
+      <SettleSheet key={`out-${openCount}`} open={sheet === "moveout"} onClose={close} tenant={tenant} ledger={ledger} roomCount={rooms.length} mode="move-out" />
+      <SettleSheet key={`settle-${openCount}`} open={sheet === "settle"} onClose={close} tenant={tenant} ledger={ledger} mode="settle" />
+      <OpeningSheet key={`open-${openCount}`} open={sheet === "opening"} onClose={close} tenant={tenant} current={pastDues} />
+      <ChargeSheet key={`charge-${openCount}`} open={sheet === "charge"} onClose={close} tenantId={tenant.id} />
     </>
   );
 }

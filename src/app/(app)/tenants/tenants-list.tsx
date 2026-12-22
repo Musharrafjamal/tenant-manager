@@ -83,6 +83,11 @@ export function TenantsList({ rows, freeRooms }: { rows: Row[]; freeRooms: Room[
         </ul>
       )}
 
+      <div className="mt-8 flex justify-center gap-6 text-[14px] font-medium text-ink-soft">
+        <Link href="/ai">Connect an AI app</Link>
+        <Link href="/trash">Trash</Link>
+      </div>
+
       <TenantSheet open={adding} onClose={() => setAdding(false)} freeRooms={freeRooms} />
     </>
   );

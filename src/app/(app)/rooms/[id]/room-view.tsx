@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { removeRoom } from "@/app/actions";
 import { refreshData } from "@/lib/store";
-import { MoveOutSheet, PickTenantSheet, ReleaseRoomSheet, RoomSheet, TenantSheet } from "@/components/forms";
+import { PickTenantSheet, ReleaseRoomSheet, RoomSheet, TenantSheet } from "@/components/forms";
+import { MoveOutFromRoom } from "@/components/settle";
 import { BackLink, Button, DuesBadge, ErrorText, Section } from "@/components/ui";
 import { formatDate, formatINR } from "@/lib/money";
 import type { Room, Tenant } from "@/lib/types";
@@ -144,7 +145,7 @@ export function RoomView({ room, taken, current, history, candidates }: Props) {
         tenants={candidates}
         onAddNew={() => setSheet("new")}
       />
-      {current ? <MoveOutSheet open={sheet === "moveout"} onClose={close} tenant={current.tenant} /> : null}
+      {current && sheet === "moveout" ? <MoveOutFromRoom open onClose={close} tenantId={current.tenant.id} /> : null}
       {current ? <ReleaseRoomSheet open={sheet === "free"} onClose={close} tenantId={current.tenant.id} room={room} /> : null}
     </>
   );

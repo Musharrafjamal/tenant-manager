@@ -26,7 +26,7 @@ export default async function TenantPortal(props: PageProps<"/t/[token]">) {
     );
   }
 
-  const { tenant, summary, roomNames, bills, payments, asOf } = data;
+  const { tenant, summary, roomNames, bills, payments, asOf, settlement } = data;
   // The latest month's bill: one line per meter, shown as one total.
   const latestMonth = bills[0]?.bill_month ?? null;
   const latest = latestMonth ? bills.filter((b) => b.bill_month === latestMonth) : [];
@@ -58,6 +58,17 @@ export default async function TenantPortal(props: PageProps<"/t/[token]">) {
           <dd className="figures text-right font-medium">{formatINR(summary.totalPaid)}</dd>
           <dt className="text-muted">Living here since</dt>
           <dd className="text-right font-medium">{formatDate(tenant.move_in_date)}</dd>
+          {settlement && toPaise(settlement.refund_amount) > 0 ? (
+            <>
+              <dt className="text-muted">Advance refund</dt>
+              <dd className="figures text-right font-medium">
+                {formatINR(toPaise(settlement.refund_amount))}
+                <span className="block text-[12px] font-normal text-muted">
+                  {settlement.refund_paid_on ? `Given ${formatDate(settlement.refund_paid_on)}` : "Not given yet"}
+                </span>
+              </dd>
+            </>
+          ) : null}
         </dl>
       </section>
 

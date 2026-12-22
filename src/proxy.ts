@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isSupabaseConfigured } from "@/lib/env";
 
-const PUBLIC_PREFIXES = ["/login", "/t/", "/setup", "/api/"];
+// The AI connector (/mcp, /oauth/, /.well-known/) checks its own sign-in.
+const PUBLIC_PREFIXES = ["/login", "/t/", "/setup", "/api/", "/mcp", "/oauth/", "/.well-known/"];
 
 /**
  * A quick gate with no network calls: send people without a session cookie to sign in.

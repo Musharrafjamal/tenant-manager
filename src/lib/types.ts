@@ -20,6 +20,8 @@ export type Tenant = {
   note: string | null;
   share_token: string;
   created_at: string;
+  ledger_start?: string | null;
+  deleted_at?: string | null;
 };
 
 export type Tenancy = {
@@ -43,6 +45,7 @@ export type Bill = {
   photo_path: string | null;
   note: string | null;
   created_at: string;
+  deleted_at?: string | null;
 };
 
 export type PaymentMethod = "cash" | "upi" | "bank" | "advance" | "other";
@@ -55,6 +58,7 @@ export type Payment = {
   method: PaymentMethod;
   note: string | null;
   created_at: string;
+  deleted_at?: string | null;
 };
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = {
@@ -85,10 +89,41 @@ export type TenantDocument = {
   mime_type: string | null;
   size_bytes: number | null;
   created_at: string;
+  deleted_at?: string | null;
 };
 
 export const DOC_KIND_LABEL: Record<DocumentKind, string> = {
   id_proof: "ID proof",
   agreement: "Agreement",
   other: "Other",
+};
+
+export type ExtraChargeKind = "past_dues" | "damage" | "cleaning" | "other";
+
+export type ExtraCharge = {
+  id: string;
+  tenant_id: string;
+  kind: ExtraChargeKind;
+  amount: number;
+  charged_on: string;
+  note: string | null;
+  created_at: string;
+  deleted_at?: string | null;
+};
+
+export type Settlement = {
+  id: string;
+  tenant_id: string;
+  settled_on: string;
+  dues: number;
+  advance_held: number;
+  advance_used: number;
+  refund_amount: number;
+  collect_amount: number;
+  payment_id: string | null;
+  refund_paid_on: string | null;
+  refund_method: string | null;
+  note: string | null;
+  created_at: string;
+  deleted_at?: string | null;
 };

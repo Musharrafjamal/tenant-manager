@@ -10,7 +10,7 @@ export { cx };
 
 type ButtonProps = Omit<ComponentProps<typeof motion.button>, "children"> & {
   variant?: "primary" | "quiet" | "danger" | "plain";
-  size?: "md" | "lg";
+  size?: "sm" | "md" | "lg";
   children: ReactNode;
 };
 
@@ -21,7 +21,7 @@ export function Button({ variant = "primary", size = "md", className, children, 
       transition={{ type: "spring", stiffness: 500, damping: 30 }}
       className={cx(
         "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-colors disabled:opacity-50",
-        size === "lg" ? "h-13 px-6 text-[16px]" : "h-11 px-5 text-[15px]",
+        size === "lg" ? "h-13 px-6 text-[16px]" : size === "sm" ? "h-9 px-4 text-[14px]" : "h-11 px-5 text-[15px]",
         variant === "primary" && "bg-neel text-white active:bg-[#23307a]",
         variant === "quiet" && "bg-surface text-ink ring-1 ring-line-strong",
         variant === "danger" && "bg-due-soft text-due",

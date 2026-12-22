@@ -2,8 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { DOCS_BUCKET, METER_BUCKET } from "@/lib/env";
-import { todayIST } from "@/lib/money";
+import { DOCS_BUCKET } from "@/lib/env";
+import { todayIST, type ExtraKind } from "@/lib/money";
+import * as ops from "@/lib/ops";
 import { isValidSlot, unitName, type Slot } from "@/lib/units";
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string };
@@ -18,7 +19,6 @@ const num = (fd: FormData, key: string) => {
   if (raw === "") return NaN;
   return Number(raw);
 };
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const fail = (error: string): ActionResult => ({ ok: false, error });
 // Screens read from the copy kept on the phone, which refreshes itself after every save,
 // so there is no server page cache to clear here.
@@ -113,61 +113,37 @@ export async function removeRoom(id: string): Promise<ActionResult> {
 
 // ---------------------------------------------------------------- tenants
 
-function tenantFields(fd: FormData) {
-  const name = str(fd, "name");
-  const move_in_date = str(fd, "move_in_date");
-  const monthly_rent = num(fd, "monthly_rent");
-  const advance_amount = str(fd, "advance_amount") === "" ? 0 : num(fd, "advance_amount");
-  if (!name) return { error: "Enter the tenant's name." } as const;
-  if (!isDate(move_in_date)) return { error: "Pick a move-in date." } as const;
-  if (!Number.isFinite(monthly_rent) || monthly_rent < 0) return { error: "Enter the monthly rent." } as const;
-  if (!Number.isFinite(advance_amount) || advance_amount < 0) return { error: "The advance should be a number." } as const;
-  return {
-    row: { name, phone: optional(fd, "phone"), move_in_date, monthly_rent, advance_amount, note: optional(fd, "note") },
-  } as const;
+async function ctx(): Promise<ops.Ctx> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  const owner = data?.claims?.sub;
+  if (!owner) throw new Error("Please sign in again.");
+  return { sb: supabase, owner };
 }
 
+const result = (r: ops.Result<{ id?: string }>): ActionResult => (r.ok ? done(r.id) : fail(r.error));
+
+const tenantInput = (fd: FormData) => ({
+  name: str(fd, "name"),
+  phone: optional(fd, "phone"),
+  move_in_date: str(fd, "move_in_date"),
+  monthly_rent: num(fd, "monthly_rent"),
+  advance_amount: str(fd, "advance_amount") === "" ? 0 : num(fd, "advance_amount"),
+  note: optional(fd, "note"),
+});
+
 export async function createTenant(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const parsed = tenantFields(fd);
-  if ("error" in parsed) return fail(parsed.error ?? "Check the form.");
-  const supabase = await db();
-  const roomIds = [...new Set(fd.getAll("room_id").map(String).filter(Boolean))];
-  if (roomIds.length) {
-    const busy = await supabase.from("tenancies").select("id").in("room_id", roomIds).is("end_date", null);
-    if (busy.data?.length) return fail("One of those rooms already has a tenant. Move them out first.");
-  }
-  const ins = await supabase.from("tenants").insert(parsed.row).select("id").single();
-  if (ins.error) return fail(ins.error.message);
-  if (roomIds.length) {
-    const stay = await supabase
-      .from("tenancies")
-      .insert(roomIds.map((room_id) => ({ tenant_id: ins.data.id, room_id, start_date: parsed.row.move_in_date })));
-    if (stay.error) return fail(stay.error.message);
-  }
-  return done(ins.data.id);
+  const room_ids = [...new Set(fd.getAll("room_id").map(String).filter(Boolean))];
+  return result(await ops.createTenant(await ctx(), { ...tenantInput(fd), room_ids }));
 }
 
 export async function updateTenant(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const id = str(fd, "id");
-  const parsed = tenantFields(fd);
-  if ("error" in parsed) return fail(parsed.error ?? "Check the form.");
-  const supabase = await db();
-  const res = await supabase.from("tenants").update(parsed.row).eq("id", id);
-  if (res.error) return fail(res.error.message);
-  return done(id);
+  return result(await ops.updateTenant(await ctx(), str(fd, "id"), tenantInput(fd)));
 }
 
+/** Moves the tenant to Trash, with their bills, payments and documents. */
 export async function deleteTenant(id: string): Promise<ActionResult> {
-  const supabase = await db();
-  const photos = await supabase.from("electricity_bills").select("photo_path").eq("tenant_id", id);
-  const paths = (photos.data ?? []).map((p) => p.photo_path).filter(Boolean) as string[];
-  if (paths.length) await supabase.storage.from(METER_BUCKET).remove(paths);
-  const docs = await supabase.from("tenant_documents").select("file_path").eq("tenant_id", id);
-  const docPaths = (docs.data ?? []).map((d) => d.file_path).filter(Boolean) as string[];
-  if (docPaths.length) await supabase.storage.from(DOCS_BUCKET).remove(docPaths);
-  const res = await supabase.from("tenants").delete().eq("id", id);
-  if (res.error) return fail(res.error.message);
-  return done();
+  return result(await ops.softDelete(await ctx(), "tenant", id));
 }
 
 /**
@@ -175,70 +151,60 @@ export async function deleteTenant(id: string): Promise<ActionResult> {
  * mode "shift" moves them out of from_room_id on the same date.
  */
 export async function assignRoom(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const tenantId = str(fd, "tenant_id");
-  const roomId = str(fd, "room_id");
-  const mode = str(fd, "mode") === "shift" ? "shift" : "add";
-  const fromRoomId = str(fd, "from_room_id");
-  const date = str(fd, "date") || todayIST();
-  if (!tenantId || !roomId) return fail("Pick a room.");
-  if (!isDate(date)) return fail("Pick a date.");
-  const supabase = await db();
-  const busy = await supabase.from("tenancies").select("id, tenant_id").eq("room_id", roomId).is("end_date", null);
-  if (busy.data?.some((b) => b.tenant_id !== tenantId)) return fail("That room already has a tenant.");
-  if (busy.data?.length) return done(); // already theirs
-  const tenant = await supabase.from("tenants").select("move_in_date, move_out_date").eq("id", tenantId).single();
-  if (tenant.error) return fail(tenant.error.message);
-  if (tenant.data.move_out_date) return fail("This tenant has moved out. Add them again as a new tenant.");
-  if (date < tenant.data.move_in_date) return fail("The date can't be before they moved in.");
-  if (mode === "shift") {
-    const current = await supabase.from("tenancies").select("id, room_id, start_date").eq("tenant_id", tenantId).is("end_date", null);
-    const from = (current.data ?? []).find((x) => x.room_id === fromRoomId) ?? (current.data?.length === 1 ? current.data[0] : null);
-    if (!from) return fail("Pick the room they're leaving.");
-    if (date < from.start_date) return fail("The date can't be before they moved into that room.");
-    const end = await supabase.from("tenancies").update({ end_date: date }).eq("id", from.id);
-    if (end.error) return fail(end.error.message);
-  }
-  const res = await supabase.from("tenancies").insert({ tenant_id: tenantId, room_id: roomId, start_date: date });
-  if (res.error) return fail(res.error.message);
-  return done();
+  return result(
+    await ops.assignRoom(await ctx(), {
+      tenant_id: str(fd, "tenant_id"),
+      room_id: str(fd, "room_id"),
+      mode: str(fd, "mode") === "shift" ? "shift" : "add",
+      from_room_id: str(fd, "from_room_id") || null,
+      date: str(fd, "date") || todayIST(),
+    }),
+  );
 }
 
 /** Ends one of a tenant's rooms; they keep the others and their combined rent. */
 export async function releaseRoom(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const tenantId = str(fd, "tenant_id");
-  const roomId = str(fd, "room_id");
-  const date = str(fd, "date");
-  if (!isDate(date)) return fail("Pick the date.");
-  const supabase = await db();
-  const current = await supabase.from("tenancies").select("id, room_id, start_date").eq("tenant_id", tenantId).is("end_date", null);
-  const stay = (current.data ?? []).find((x) => x.room_id === roomId);
-  if (!stay) return fail("They don't have that room now.");
-  if ((current.data ?? []).length === 1) return fail("This is their only room. Use Move out instead.");
-  if (date < stay.start_date) return fail("The date can't be before they took that room.");
-  const res = await supabase.from("tenancies").update({ end_date: date }).eq("id", stay.id);
-  if (res.error) return fail(res.error.message);
-  return done();
+  return result(await ops.releaseRoom(await ctx(), { tenant_id: str(fd, "tenant_id"), room_id: str(fd, "room_id"), date: str(fd, "date") }));
 }
 
+/** Deduction rows from the move-out form; rows left empty are skipped. */
+const deductionsFrom = (fd: FormData): ops.Deduction[] => {
+  const kinds = fd.getAll("deduction_kind").map(String);
+  const amounts = fd.getAll("deduction_amount").map((v) => String(v).replace(/,/g, "").trim());
+  const notes = fd.getAll("deduction_note").map((v) => String(v).trim());
+  return kinds
+    .map((kind, i) => ({ kind: kind as ops.Deduction["kind"], amount: amounts[i] === "" ? NaN : Number(amounts[i]), note: notes[i] || null, blank: amounts[i] === "" && !notes[i] }))
+    .filter((d) => !d.blank)
+    .map(({ kind, amount, note }) => ({ kind, amount, note }));
+};
+
+const settleInput = (fd: FormData): ops.SettleInput => ({
+  tenant_id: str(fd, "tenant_id"),
+  date: str(fd, "date"),
+  deductions: deductionsFrom(fd),
+  settle: str(fd, "settle") !== "no",
+  refund_given: str(fd, "refund_given") === "yes",
+  refund_method: (optional(fd, "refund_method") as ops.SettleInput["refund_method"]) ?? undefined,
+  note: optional(fd, "settle_note"),
+});
+
 export async function moveOut(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const tenantId = str(fd, "tenant_id");
-  const date = str(fd, "date");
-  if (!isDate(date)) return fail("Pick the move-out date.");
-  const supabase = await db();
-  const tenant = await supabase.from("tenants").select("move_in_date").eq("id", tenantId).single();
-  if (tenant.error) return fail(tenant.error.message);
-  if (date < tenant.data.move_in_date) return fail("Move-out can't be before move-in.");
-  const current = await supabase.from("tenancies").select("id, start_date").eq("tenant_id", tenantId).is("end_date", null);
-  for (const stay of current.data ?? []) {
-    const end = await supabase
-      .from("tenancies")
-      .update({ end_date: date < stay.start_date ? stay.start_date : date })
-      .eq("id", stay.id);
-    if (end.error) return fail(end.error.message);
-  }
-  const res = await supabase.from("tenants").update({ move_out_date: date }).eq("id", tenantId);
-  if (res.error) return fail(res.error.message);
-  return done();
+  return result(await ops.moveOut(await ctx(), settleInput(fd)));
+}
+
+/** Settles a tenant who has already moved out. */
+export async function settleTenant(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return result(await ops.settleTenant(await ctx(), settleInput(fd)));
+}
+
+export async function markRefundGiven(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return result(
+    await ops.markRefundGiven(await ctx(), {
+      settlement_id: str(fd, "settlement_id"),
+      date: str(fd, "date") || todayIST(),
+      method: (optional(fd, "method") as "cash" | "upi" | "bank" | "other" | null) ?? "cash",
+    }),
+  );
 }
 
 /** Makes a new private link; the old one stops working straight away. */
@@ -258,94 +224,95 @@ export async function regenerateLink(tenantId: string): Promise<ActionResult> {
  * the rows share the month and rate and show together as one bill.
  */
 export async function addBill(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const tenantId = str(fd, "tenant_id");
-  const month = str(fd, "bill_month"); // YYYY-MM
-  const rate = num(fd, "rate_per_unit");
-  if (!/^\d{4}-\d{2}$/.test(month)) return fail("Pick the month this bill is for.");
-  if (!Number.isFinite(rate) || rate < 0) return fail("Enter the rate per unit.");
   const all = (k: string) => fd.getAll(k).map((v) => (typeof v === "string" ? v.trim() : ""));
   const roomIds = all("room_id");
   const prevs = all("previous_reading");
   const currs = all("current_reading");
   const photos = all("photo_path");
-  if (!currs.length) return fail("Enter the current meter reading.");
-
-  const supabase = await db();
-  const { data: claims } = await supabase.auth.getClaims();
-  const uid = claims?.claims?.sub;
-  const open = await supabase.from("tenancies").select("room_id").eq("tenant_id", tenantId).is("end_date", null);
-  const openRooms = new Set((open.data ?? []).map((x) => x.room_id));
-
-  const rows = [];
+  const label = (i: number) => (currs.length > 1 ? ` for meter ${i + 1}` : "");
   for (let i = 0; i < currs.length; i++) {
-    const previous = Number((prevs[i] ?? "").replace(/,/g, ""));
-    const current = Number((currs[i] ?? "").replace(/,/g, ""));
-    const roomId = roomIds[i] || null;
-    const label = currs.length > 1 ? ` for meter ${i + 1}` : "";
-    if (prevs[i] === "" || !Number.isFinite(previous) || previous < 0) return fail(`Enter the previous reading${label}.`);
-    if (currs[i] === "" || !Number.isFinite(current)) return fail(`Enter the current reading${label}.`);
-    if (current < previous) return fail(`The current reading${label} should be at least the previous one.`);
-    if (roomId && !openRooms.has(roomId)) return fail("That room isn't theirs now.");
-    const photo = photos[i] || null;
-    if (photo && !photo.startsWith(`${uid}/`)) return fail("That photo upload didn't look right. Try again.");
-    rows.push({
-      tenant_id: tenantId,
-      room_id: roomId ?? (openRooms.size === 1 ? [...openRooms][0] : null),
-      bill_month: `${month}-01`,
-      previous_reading: previous,
-      current_reading: current,
-      rate_per_unit: rate,
-      photo_path: photo,
-      note: optional(fd, "note"),
-    });
+    if (prevs[i] === "") return fail(`Enter the previous reading${label(i)}.`);
+    if (currs[i] === "") return fail(`Enter the current reading${label(i)}.`);
   }
-  const res = await supabase.from("electricity_bills").insert(rows).select("id");
-  if (res.error) return fail(res.error.message);
-  return done(res.data?.[0]?.id);
+  const n = (v: string) => Number(v.replace(/,/g, ""));
+  return result(
+    await ops.addBill(await ctx(), {
+      tenant_id: str(fd, "tenant_id"),
+      bill_month: str(fd, "bill_month"),
+      rate_per_unit: num(fd, "rate_per_unit"),
+      note: optional(fd, "note"),
+      meters: currs.map((c, i) => ({
+        room_id: roomIds[i] || null,
+        previous_reading: n(prevs[i] ?? ""),
+        current_reading: n(c),
+        photo_path: photos[i] || null,
+      })),
+    }),
+  );
 }
 
 export async function deleteBill(id: string): Promise<ActionResult> {
-  const supabase = await db();
-  const bill = await supabase.from("electricity_bills").select("photo_path").eq("id", id).single();
-  if (bill.data?.photo_path) await supabase.storage.from(METER_BUCKET).remove([bill.data.photo_path]);
-  const res = await supabase.from("electricity_bills").delete().eq("id", id);
-  if (res.error) return fail(res.error.message);
-  return done();
+  return result(await ops.softDelete(await ctx(), "bill", id));
 }
 
-// ---------------------------------------------------------------- payments
-
-const METHODS = ["cash", "upi", "bank", "advance", "other"];
+// ---------------------------------------------------------------- payments and charges
 
 export async function addPayment(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
-  const tenantId = str(fd, "tenant_id");
-  const amount = num(fd, "amount");
-  const paidOn = str(fd, "paid_on");
-  const method = str(fd, "method") || "cash";
-  if (!Number.isFinite(amount) || amount <= 0) return fail("Enter the amount paid.");
-  if (!isDate(paidOn)) return fail("Pick the date it was paid.");
-  if (!METHODS.includes(method)) return fail("Pick how it was paid.");
-  const supabase = await db();
-  if (method === "advance") {
-    const t = await supabase.from("tenants").select("advance_amount").eq("id", tenantId).single();
-    const used = await supabase.from("payments").select("amount").eq("tenant_id", tenantId).eq("method", "advance");
-    const left = Number(t.data?.advance_amount ?? 0) - (used.data ?? []).reduce((s, p) => s + Number(p.amount), 0);
-    if (amount > left + 0.001) return fail(`Only ₹${left.toLocaleString("en-IN")} of the advance is left.`);
-  }
-  const res = await supabase
-    .from("payments")
-    .insert({ tenant_id: tenantId, amount, paid_on: paidOn, method, note: optional(fd, "note") })
-    .select("id")
-    .single();
-  if (res.error) return fail(res.error.message);
-  return done(res.data.id);
+  return result(
+    await ops.addPayment(await ctx(), {
+      tenant_id: str(fd, "tenant_id"),
+      amount: num(fd, "amount"),
+      paid_on: str(fd, "paid_on"),
+      method: str(fd, "method") || "cash",
+      note: optional(fd, "note"),
+    }),
+  );
 }
 
 export async function deletePayment(id: string): Promise<ActionResult> {
-  const supabase = await db();
-  const res = await supabase.from("payments").delete().eq("id", id);
-  if (res.error) return fail(res.error.message);
-  return done();
+  return result(await ops.softDelete(await ctx(), "payment", id));
+}
+
+export async function addCharge(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return result(
+    await ops.addCharge(await ctx(), {
+      tenant_id: str(fd, "tenant_id"),
+      kind: (str(fd, "kind") || "other") as ExtraKind,
+      amount: num(fd, "amount"),
+      charged_on: str(fd, "charged_on"),
+      note: optional(fd, "note"),
+    }),
+  );
+}
+
+export async function deleteCharge(id: string): Promise<ActionResult> {
+  return result(await ops.softDelete(await ctx(), "charge", id));
+}
+
+export async function deleteSettlement(id: string): Promise<ActionResult> {
+  return result(await ops.softDelete(await ctx(), "settlement", id));
+}
+
+/** Dues from before the app: rent counts from ledger_start, older dues go in as one charge. */
+export async function setOpeningBalance(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  return result(
+    await ops.setOpeningBalance(await ctx(), {
+      tenant_id: str(fd, "tenant_id"),
+      ledger_start: str(fd, "ledger_start") || null,
+      amount: str(fd, "amount") === "" ? 0 : num(fd, "amount"),
+      note: optional(fd, "note"),
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- trash
+
+export async function restoreItem(kind: ops.TrashKind, id: string): Promise<ActionResult> {
+  return result(await ops.restore(await ctx(), kind, id));
+}
+
+export async function purgeItem(kind: ops.TrashKind, id: string): Promise<ActionResult> {
+  return result(await ops.purge(await ctx(), kind, id));
 }
 
 // ---------------------------------------------------------------- documents
@@ -387,11 +354,47 @@ export async function addDocuments(_prev: ActionResult | null, fd: FormData): Pr
 }
 
 export async function deleteDocument(id: string): Promise<ActionResult> {
+  return result(await ops.softDelete(await ctx(), "document", id));
+}
+
+// ---------------------------------------------------------------- AI apps
+
+export type AiApp = { client_id: string; name: string; connected: string; last_used: string | null };
+
+/** AI apps signed in to this account, newest first. */
+export async function listAiApps(): Promise<AiApp[]> {
   const supabase = await db();
-  const doc = await supabase.from("tenant_documents").select("file_path").eq("id", id).single();
-  if (doc.error) return fail(doc.error.message);
-  await supabase.storage.from(DOCS_BUCKET).remove([doc.data.file_path]);
-  const res = await supabase.from("tenant_documents").delete().eq("id", id);
+  const now = new Date().toISOString();
+  const tokens = await supabase
+    .from("oauth_tokens")
+    .select("client_id, created_at, last_used_at, expires_at, revoked_at, kind")
+    .is("revoked_at", null)
+    .gt("expires_at", now);
+  if (tokens.error || !tokens.data?.length) return [];
+  const ids = [...new Set(tokens.data.map((t) => t.client_id))];
+  const clients = await supabase.from("oauth_clients").select("client_id, client_name").in("client_id", ids);
+  return ids
+    .map((id) => {
+      const mine = tokens.data.filter((t) => t.client_id === id);
+      const used = mine.map((t) => t.last_used_at).filter(Boolean).sort().at(-1) ?? null;
+      return {
+        client_id: id,
+        name: clients.data?.find((c) => c.client_id === id)?.client_name || "AI app",
+        connected: mine.map((t) => t.created_at).sort()[0],
+        last_used: used,
+      };
+    })
+    .sort((a, b) => (a.connected < b.connected ? 1 : -1));
+}
+
+/** Signs an AI app out: its tokens stop working straight away. */
+export async function disconnectAiApp(clientId: string): Promise<ActionResult> {
+  const supabase = await db();
+  const res = await supabase
+    .from("oauth_tokens")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("client_id", clientId)
+    .is("revoked_at", null);
   if (res.error) return fail(res.error.message);
   return done();
 }

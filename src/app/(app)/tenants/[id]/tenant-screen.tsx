@@ -25,6 +25,9 @@ export function TenantScreen({ id }: { id: string }) {
       freeRooms={d.freeRooms}
       hints={hints}
       docs={d.docs}
+      extras={d.extras}
+      settlement={d.settlement}
+      ledger={{ bills: d.bills, payments: d.payments, extras: d.extras, settlements: d.settlement ? [d.settlement] : [] }}
     />
   );
 }

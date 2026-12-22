@@ -2,10 +2,10 @@
 //
 // It keeps the app's code and its empty screens on the phone, so the app opens without
 // waiting on the network. It never stores rent, bills, documents or tenant pages:
-// /api/* (the landlord's data), /t/* (tenant links), sign-in pages and anything that
+// /api/* (the landlord's data), /t/* (tenant links), sign-in pages, the AI connector and anything that
 // isn't a plain GET go straight to the network.
 
-const VERSION = "v3";
+const VERSION = "v4";
 const STATIC = `tm-static-${VERSION}`;
 const SHELL = `tm-shell-${VERSION}`;
 const NETWORK_WAIT_MS = 2500;
@@ -26,7 +26,10 @@ const isPrivate = (url) =>
   url.pathname.startsWith("/api/") ||
   url.pathname.startsWith("/t/") ||
   url.pathname.startsWith("/login") ||
-  url.pathname.startsWith("/setup");
+  url.pathname.startsWith("/setup") ||
+  url.pathname.startsWith("/oauth") ||
+  url.pathname.startsWith("/.well-known/") ||
+  url.pathname.startsWith("/mcp");
 
 const isStatic = (url) =>
   url.pathname.startsWith("/_next/static/") ||

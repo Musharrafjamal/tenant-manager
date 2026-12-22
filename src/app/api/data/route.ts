@@ -26,6 +26,11 @@ export async function GET() {
     supabase.from("payments").select("*"),
     supabase.from("tenant_documents").select("*"),
   ]);
+  // Tables added later: if one is missing, the rest of the app still works.
+  const [extras, settlements] = await Promise.all([
+    supabase.from("extra_charges").select("*"),
+    supabase.from("settlements").select("*"),
+  ]);
   const err = rooms.error ?? tenants.error ?? tenancies.error ?? bills.error ?? payments.error ?? documents.error;
   if (err) return NextResponse.json({ error: err.message }, { status: 500, headers });
 
@@ -47,6 +52,8 @@ export async function GET() {
     bills: bills.data ?? [],
     payments: payments.data ?? [],
     documents: documents.data ?? [],
+    extras: extras.error ? [] : extras.data ?? [],
+    settlements: settlements.error ? [] : settlements.data ?? [],
     photoUrls: toMap(photoLinks),
     docUrls: toMap(docLinks),
   };

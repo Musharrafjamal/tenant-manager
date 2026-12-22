@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, allocate, billAmount, buildCharges, rentDueDates, summarize, toPaise, formatINR, todayIST } from "./money";
+import { addMonths, allocate, billAmount, buildCharges, rentDueDates, settle, summarize, toPaise, formatINR, todayIST } from "./money";
 
 const tenant = (over: Partial<Parameters<typeof summarize>[0]> = {}) => ({
   move_in_date: "2026-01-15",
@@ -269,3 +269,55 @@ describe("previewPayment", () => {
 function pay2(id: string, amount: number) {
   return { id, amount, paid_on: "2026-09-05", method: "cash" };
 }
+
+describe("dues from before the app, deductions and settling up", () => {
+  const t = tenant({ move_in_date: "2025-03-10", monthly_rent: 5000, advance_amount: 10000 });
+
+  it("counts rent only from the start date, with older dues entered as one charge first", () => {
+    const s = summarize(
+      { ...t, ledger_start: "2026-12-01" },
+      [],
+      [],
+      "2026-12-22",
+      [{ id: "x1", kind: "past_dues", amount: 7500, charged_on: "2026-11-30", note: null }],
+    );
+    expect(s.charges.map((c) => [c.label, c.amount / 100])).toEqual([
+      ["Dues from before the app", 7500],
+      ["Rent for Dec 2026", 5000],
+    ]);
+    expect(s.dues).toBe(1250000);
+    expect(s.months.map((m) => m.month)).toEqual(["2026-11-01", "2026-12-01"]);
+  });
+
+  it("a payment clears dues from before the app before this month's rent", () => {
+    const s = summarize({ ...t, ledger_start: "2026-12-01" }, [], [{ id: "p", amount: 8000, paid_on: "2026-12-12", method: "cash" }], "2026-12-22", [
+      { id: "x1", kind: "past_dues", amount: 7500, charged_on: "2026-11-30" },
+    ]);
+    expect(s.charges.map((c) => c.status)).toEqual(["paid", "partial"]);
+  });
+
+  it("nets the advance against dues and deductions: refund owed", () => {
+    const moved = { ...t, move_in_date: "2026-10-10", move_out_date: "2026-12-05" };
+    const s = summarize(moved, [], [{ id: "p", amount: 10000, paid_on: "2026-11-10", method: "upi" }], "2026-12-22", [
+      { id: "d1", kind: "damage", amount: 1500, charged_on: "2026-12-05", note: "Broken tap" },
+    ]);
+    // Rent Oct 10 + Nov 10 = 10,000, paid 10,000; damage 1,500 owed.
+    expect(s.dues).toBe(150000);
+    expect(settle(s)).toMatchObject({ dues: 150000, held: 1000000, used: 150000, refund: 850000, collect: 0 });
+  });
+
+  it("nets the advance against dues: balance still to collect", () => {
+    const moved = { ...t, move_in_date: "2026-09-10", move_out_date: "2026-12-05" };
+    const s = summarize(moved, [], [], "2026-12-22");
+    expect(s.dues).toBe(1500000);
+    expect(settle(s)).toMatchObject({ used: 1000000, refund: 0, collect: 500000 });
+  });
+
+  it("after settling, the refund lowers the advance left to zero", () => {
+    const s = summarize(t, [], [{ id: "a", amount: 1500, paid_on: "2026-12-05", method: "advance" }], "2026-12-22", [], [
+      { refund_amount: 8500, refund_paid_on: null },
+    ]);
+    expect(s.advanceBalance).toBe(0);
+    expect(s.refundPending).toBe(850000);
+  });
+});

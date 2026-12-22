@@ -5,7 +5,7 @@
  */
 import { summarize, type Summary } from "@/lib/money";
 import { compareUnits } from "@/lib/units";
-import type { Bill, EntryHints, Payment, Room, Tenancy, Tenant, TenantDocument } from "@/lib/types";
+import type { Bill, EntryHints, ExtraCharge, Payment, Room, Settlement, Tenancy, Tenant, TenantDocument } from "@/lib/types";
 
 export type Dataset = {
   userId: string;
@@ -16,10 +16,75 @@ export type Dataset = {
   bills: Bill[];
   payments: Payment[];
   documents: TenantDocument[];
+  /** Absent in copies saved on the phone before these were added. */
+  extras?: ExtraCharge[];
+  settlements?: Settlement[];
   /** Short-lived links to private files, by storage path. */
   photoUrls: Record<string, string>;
   docUrls: Record<string, string>;
 };
+
+const liveCache = new WeakMap<Dataset, Dataset>();
+
+/**
+ * The data with deleted rows taken out. Deleted rows stay in the copy so Trash can list them,
+ * and everything else on the screens works from this view.
+ */
+export function live(ds: Dataset): Dataset {
+  const hit = liveCache.get(ds);
+  if (hit) return hit;
+  const tenants = ds.tenants.filter((t) => !t.deleted_at);
+  const ids = new Set(tenants.map((t) => t.id));
+  const out: Dataset = {
+    ...ds,
+    tenants,
+    tenancies: ds.tenancies.filter((x) => ids.has(x.tenant_id)),
+    bills: ds.bills.filter((b) => !b.deleted_at && ids.has(b.tenant_id)),
+    payments: ds.payments.filter((p) => !p.deleted_at && ids.has(p.tenant_id)),
+    documents: ds.documents.filter((d) => !d.deleted_at && ids.has(d.tenant_id)),
+    extras: (ds.extras ?? []).filter((x) => !x.deleted_at && ids.has(x.tenant_id)),
+    settlements: (ds.settlements ?? []).filter((x) => !x.deleted_at && ids.has(x.tenant_id)),
+  };
+  liveCache.set(ds, out);
+  liveCache.set(out, out);
+  return out;
+}
+
+export type TrashItem = {
+  kind: "tenant" | "payment" | "bill" | "charge" | "document" | "settlement";
+  id: string;
+  title: string;
+  detail: string;
+  deletedAt: string;
+};
+
+/** Everything deleted, newest first. Items of a deleted tenant come back with the tenant. */
+export function trash(ds: Dataset): TrashItem[] {
+  const name = (id: string) => ds.tenants.find((t) => t.id === id)?.name ?? "A tenant";
+  const gone = new Set(ds.tenants.filter((t) => t.deleted_at).map((t) => t.id));
+  const rupee = (n: number) => `₹${Number(n).toLocaleString("en-IN")}`;
+  const items: TrashItem[] = [
+    ...ds.tenants.filter((t) => t.deleted_at).map((t) => ({
+      kind: "tenant" as const, id: t.id, title: t.name, detail: "Tenant, with their bills, payments and documents", deletedAt: t.deleted_at!,
+    })),
+    ...ds.payments.filter((p) => p.deleted_at && !gone.has(p.tenant_id)).map((p) => ({
+      kind: "payment" as const, id: p.id, title: `Payment of ${rupee(p.amount)}`, detail: `${name(p.tenant_id)}, paid ${p.paid_on}`, deletedAt: p.deleted_at!,
+    })),
+    ...ds.bills.filter((b) => b.deleted_at && !gone.has(b.tenant_id)).map((b) => ({
+      kind: "bill" as const, id: b.id, title: `Electricity bill of ${rupee(b.amount)}`, detail: `${name(b.tenant_id)}, ${b.bill_month.slice(0, 7)}`, deletedAt: b.deleted_at!,
+    })),
+    ...(ds.extras ?? []).filter((x) => x.deleted_at && !gone.has(x.tenant_id)).map((x) => ({
+      kind: "charge" as const, id: x.id, title: `Charge of ${rupee(x.amount)}`, detail: `${name(x.tenant_id)}${x.note ? `, ${x.note}` : ""}`, deletedAt: x.deleted_at!,
+    })),
+    ...(ds.settlements ?? []).filter((x) => x.deleted_at && !gone.has(x.tenant_id)).map((x) => ({
+      kind: "settlement" as const, id: x.id, title: "Move-out settlement", detail: `${name(x.tenant_id)}, ${x.settled_on}`, deletedAt: x.deleted_at!,
+    })),
+    ...ds.documents.filter((d) => d.deleted_at && !gone.has(d.tenant_id)).map((d) => ({
+      kind: "document" as const, id: d.id, title: "Document", detail: name(d.tenant_id), deletedAt: d.deleted_at!,
+    })),
+  ];
+  return items.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
+}
 
 export type TenantWithMoney = Tenant & { summary: Summary; rooms: Room[]; hints: EntryHints };
 export type RoomOverview = Room & { tenant: TenantWithMoney | null; pastCount: number };
@@ -61,11 +126,14 @@ function withMoney(t: Tenant, ds: Dataset, asOf: string): TenantWithMoney {
     lastRate: ownBill ? Number(ownBill.rate_per_unit) : anyRoomBill ? Number(anyRoomBill.rate_per_unit) : undefined,
     lastBillMonth: ownBill?.bill_month ?? null,
   };
-  return { ...t, rooms, summary: summarize(t, bills, payments, asOf), hints };
+  const extras = (ds.extras ?? []).filter((x) => x.tenant_id === t.id);
+  const settlements = (ds.settlements ?? []).filter((x) => x.tenant_id === t.id);
+  return { ...t, rooms, summary: summarize(t, bills, payments, asOf, extras, settlements), hints };
 }
 
 /** Home and tenant list: every unit with its tenant, and the totals. */
 export function overview(ds: Dataset, asOf: string) {
+  ds = live(ds);
   const sortedRooms = [...ds.rooms].sort(compareUnits);
   const tenants = ds.tenants.map((t) => withMoney(t, ds, asOf)).sort((a, b) => a.name.localeCompare(b.name));
   const rooms: RoomOverview[] = sortedRooms
@@ -88,6 +156,7 @@ export function overview(ds: Dataset, asOf: string) {
 }
 
 export function roomDetail(ds: Dataset, id: string, asOf: string) {
+  ds = live(ds);
   const room = ds.rooms.find((r) => r.id === id);
   if (!room) return null;
   const stays = ds.tenancies
@@ -105,6 +174,7 @@ export function roomDetail(ds: Dataset, id: string, asOf: string) {
 }
 
 export function tenantDetail(ds: Dataset, id: string, asOf: string) {
+  ds = live(ds);
   const tenant = ds.tenants.find((t) => t.id === id);
   if (!tenant) return null;
   const t = withMoney(tenant, ds, asOf);
@@ -128,5 +198,10 @@ export function tenantDetail(ds: Dataset, id: string, asOf: string) {
     .filter((d) => d.tenant_id === id)
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
     .map((d) => ({ ...d, url: ds.docUrls[d.file_path] ?? null }));
-  return { tenant: t, bills, payments, stays, freeRooms, docs };
+  const extras = (ds.extras ?? [])
+    .filter((x) => x.tenant_id === id)
+    .sort((a, b) => (a.charged_on < b.charged_on ? 1 : -1));
+  const settlement =
+    (ds.settlements ?? []).filter((x) => x.tenant_id === id).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] ?? null;
+  return { tenant: t, bills, payments, stays, freeRooms, docs, extras, settlement };
 }

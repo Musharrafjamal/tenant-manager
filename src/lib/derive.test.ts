@@ -49,3 +49,26 @@ describe("derive", () => {
     expect(roomDetail(ds, "nope", "2026-12-05")).toBeNull();
   });
 });
+
+describe("trash", () => {
+  it("hides deleted rows everywhere and lists them in Trash", async () => {
+    const { live, trash, overview } = await import("./derive");
+    const ds = {
+      userId: "u", fetchedAt: 0, photoUrls: {}, docUrls: {}, documents: [], tenancies: [],
+      rooms: [],
+      tenants: [
+        { id: "t1", name: "Asha", phone: null, move_in_date: "2026-12-01", move_out_date: null, monthly_rent: 5000, advance_amount: 0, note: null, share_token: "x", created_at: "" },
+        { id: "t2", name: "Ravi", phone: null, move_in_date: "2026-12-01", move_out_date: null, monthly_rent: 4000, advance_amount: 0, note: null, share_token: "y", created_at: "", deleted_at: "2026-12-20T10:00:00Z" },
+      ],
+      bills: [],
+      payments: [
+        { id: "p1", tenant_id: "t1", amount: 5000, paid_on: "2026-12-02", method: "cash" as const, note: null, created_at: "", deleted_at: "2026-12-21T10:00:00Z" },
+        { id: "p2", tenant_id: "t2", amount: 100, paid_on: "2026-12-02", method: "cash" as const, note: null, created_at: "", deleted_at: "2026-12-21T09:00:00Z" },
+      ],
+    };
+    expect(live(ds).tenants.map((t) => t.name)).toEqual(["Asha"]);
+    expect(overview(ds, "2026-12-22").tenants[0].summary.dues).toBe(500000);
+    // Ravi's payment comes back with Ravi, so it isn't listed on its own.
+    expect(trash(ds).map((i) => [i.kind, i.id])).toEqual([["payment", "p1"], ["tenant", "t2"]]);
+  });
+});

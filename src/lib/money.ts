@@ -22,6 +22,31 @@ export type TenantMoney = {
   move_out_date: ISODate | null;
   monthly_rent: number | string;
   advance_amount: number | string;
+  /** When set, the app counts rent from this date; older dues are entered as one extra charge. */
+  ledger_start?: ISODate | null;
+};
+
+export type ExtraKind = "past_dues" | "damage" | "cleaning" | "other";
+
+/** A one-off charge: dues from before the app, or a move-out deduction such as damage. */
+export type ExtraMoney = {
+  id: string;
+  kind: ExtraKind;
+  amount: number | string;
+  charged_on: ISODate;
+  note?: string | null;
+};
+
+export type SettlementMoney = {
+  refund_amount: number | string;
+  refund_paid_on?: ISODate | null;
+};
+
+export const EXTRA_LABEL: Record<ExtraKind, string> = {
+  past_dues: "Dues from before the app",
+  damage: "Damage",
+  cleaning: "Cleaning",
+  other: "Other charge",
 };
 
 export type BillMoney = {
@@ -46,7 +71,7 @@ export type ChargeStatus = "paid" | "partial" | "due";
 
 export type Charge = {
   key: string;
-  kind: "rent" | "electricity";
+  kind: "rent" | "electricity" | "extra";
   /** Date the charge becomes due; used for ordering. */
   date: ISODate;
   label: string;
@@ -54,6 +79,7 @@ export type Charge = {
   paid: number; // paise
   status: ChargeStatus;
   billId?: string;
+  extraId?: string;
 };
 
 export type Summary = {
@@ -63,6 +89,8 @@ export type Summary = {
   credit: number; // paise paid beyond all charges, never negative
   advancePaid: number; // paise
   advanceUsed: number; // paise
+  advanceRefunded: number; // paise given back, or owed back, at move-out
+  refundPending: number; // paise of that refund not handed over yet
   advanceBalance: number; // paise, never negative
   charges: Charge[]; // oldest first
   months: MonthRow[]; // oldest first
@@ -159,15 +187,21 @@ export function rentDueDates(moveIn: ISODate, until: ISODate): ISODate[] {
   return out;
 }
 
-export function buildCharges(tenant: TenantMoney, bills: BillMoney[], asOf: ISODate): Omit<Charge, "paid" | "status">[] {
+export function buildCharges(
+  tenant: TenantMoney,
+  bills: BillMoney[],
+  asOf: ISODate,
+  extras: ExtraMoney[] = [],
+): Omit<Charge, "paid" | "status">[] {
   const rent = toPaise(tenant.monthly_rent);
   const until = tenant.move_out_date && tenant.move_out_date < asOf ? tenant.move_out_date : asOf;
   const charges: Omit<Charge, "paid" | "status">[] = [];
 
   // A move-out on the exact anniversary day does not start a new month.
-  const dues = rentDueDates(tenant.move_in_date, until).filter(
-    (d, i) => i === 0 || !tenant.move_out_date || d < tenant.move_out_date,
-  );
+  const start = tenant.ledger_start ?? null;
+  const dues = rentDueDates(tenant.move_in_date, until)
+    .filter((d, i) => i === 0 || !tenant.move_out_date || d < tenant.move_out_date)
+    .filter((d) => !start || d >= start);
   if (rent > 0) {
     for (const date of dues) {
       charges.push({ key: `rent:${date}`, kind: "rent", date, label: `Rent for ${monthLabel(date)}`, amount: rent });
@@ -188,8 +222,22 @@ export function buildCharges(tenant: TenantMoney, bills: BillMoney[], asOf: ISOD
     });
   }
 
-  // Oldest first; on the same date rent comes before electricity.
-  return charges.sort((a, b) => (a.date === b.date ? (a.kind === "rent" ? -1 : 1) : a.date < b.date ? -1 : 1));
+  for (const x of extras) {
+    const amount = toPaise(x.amount);
+    if (amount <= 0) continue;
+    charges.push({
+      key: `extra:${x.id}`,
+      kind: "extra",
+      date: x.charged_on,
+      label: `${EXTRA_LABEL[x.kind] ?? "Other charge"}${x.note ? `: ${x.note}` : ""}`,
+      amount,
+      extraId: x.id,
+    });
+  }
+
+  // Oldest first; on the same date dues from before come first, then rent, then electricity.
+  const order = (c: { kind: Charge["kind"] }) => (c.kind === "extra" ? 0 : c.kind === "rent" ? 1 : 2);
+  return charges.sort((a, b) => (a.date === b.date ? order(a) - order(b) : a.date < b.date ? -1 : 1));
 }
 
 /** Applies the total paid to charges, oldest first. */
@@ -208,12 +256,16 @@ export function summarize(
   bills: BillMoney[],
   payments: PaymentMoney[],
   asOf: ISODate = todayIST(),
+  extras: ExtraMoney[] = [],
+  settlements: SettlementMoney[] = [],
 ): Summary {
-  const base = buildCharges(tenant, bills, asOf);
+  const base = buildCharges(tenant, bills, asOf, extras);
   const totalCharged = base.reduce((s, c) => s + c.amount, 0);
   const totalPaid = payments.reduce((s, p) => s + toPaise(p.amount), 0);
   const advancePaid = toPaise(tenant.advance_amount);
   const advanceUsed = payments.filter((p) => p.method === "advance").reduce((s, p) => s + toPaise(p.amount), 0);
+  const advanceRefunded = settlements.reduce((s, x) => s + toPaise(x.refund_amount), 0);
+  const refundPending = settlements.filter((x) => !x.refund_paid_on).reduce((s, x) => s + toPaise(x.refund_amount), 0);
   const summary: Summary = {
     totalCharged,
     totalPaid,
@@ -221,7 +273,9 @@ export function summarize(
     credit: Math.max(0, totalPaid - totalCharged),
     advancePaid,
     advanceUsed,
-    advanceBalance: Math.max(0, advancePaid - advanceUsed),
+    advanceRefunded,
+    refundPending,
+    advanceBalance: Math.max(0, advancePaid - advanceUsed - advanceRefunded),
     charges: allocate(base, totalPaid),
     months: [],
   };
@@ -258,6 +312,24 @@ export function monthlyStatement(charges: Charge[], payments: PaymentMoney[], as
     rows.push({ month: m, opening, charges: own, charged, received, closing: balance, pending, status });
   }
   return rows;
+}
+
+/**
+ * Settling up at move-out: the advance left is set against everything owed
+ * (rent, electricity, dues from before and deductions). The rest is refunded, or still to collect.
+ */
+export function settle(summary: Pick<Summary, "dues" | "credit" | "advanceBalance">) {
+  const held = summary.advanceBalance;
+  const used = Math.min(summary.dues, held);
+  return {
+    dues: summary.dues,
+    held,
+    used,
+    // Rent paid beyond what was charged; shown so it can be given back too.
+    creditBack: summary.credit,
+    refund: held - used,
+    collect: summary.dues - used,
+  };
 }
 
 export type AllocationLine = { key: string; label: string; amount: number; clears: boolean };

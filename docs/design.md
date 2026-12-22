@@ -123,3 +123,24 @@ The tenant's shared page never reads documents. Migration: `0003_tenant_document
   then the stored copy). It never stores `/api/*`, `/t/*` tenant pages or sign-in pages.
 - The Supabase browser client loads only when a file is uploaded.
 - Derived numbers live in `src/lib/derive.ts` (pure, tested).
+
+## Dues, move-out settlement, Trash and the AI connector (Dec 22)
+
+- **Month by month.** `monthlyStatement()` groups charges and payments by calendar month. Each month opens
+  with the balance carried in, adds that month's rent, electricity and other charges, takes off what was paid,
+  and carries the rest forward. Payments still clear the oldest charge first (FIFO), extra is credit.
+- **Dues from before the app.** `tenants.ledger_start` makes the app count rent from that date only. What was
+  pending before then is one `extra_charges` row of kind `past_dues`, dated the day before, so payments clear it first.
+- **Move-out settlement.** Deductions (damage, cleaning, other) are `extra_charges` on the move-out date.
+  `settle()` sets the advance left against everything owed. The part used is a payment with method `advance`;
+  the result is a `settlements` row with the refund owed (and when it was given) or the balance to collect.
+  The advance left is `advance - paid from advance - refunded`.
+- **Trash.** Tenants, bills, payments, documents, charges and settlements have `deleted_at`. Deleting sets it,
+  and screens use `live(dataset)`. Trash restores, or deletes for good with photos and files (app only).
+- **AI connector.** A remote MCP server at `/mcp` (mcp-handler), with its own small OAuth 2.1 server:
+  `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, dynamic client
+  registration at `/oauth/register`, approval at `/oauth/authorize` (needs the landlord's sign-in), and
+  `/oauth/token` (PKCE S256, 1 hour access tokens, rotating 60 day refresh tokens). Only SHA-256 hashes of codes
+  and tokens are stored. Tools run through `src/lib/ops.ts` with the server key, and every query is filtered to
+  the approving landlord's `owner_id`. Tools never read tenant documents and can only move things to Trash.
+  The landlord can disconnect apps on the Connect an AI app screen.
